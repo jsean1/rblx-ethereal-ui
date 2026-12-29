@@ -6,14 +6,14 @@
 
 A native Roblox interface library inspired by [Ethereal UI](https://ethereal-ui.js.org/). Build polished dark interfaces with Luau, ordinary Roblox GUI objects and a self-contained ModuleScript.
 
-**Public source archive** · **Latest verified: [V14](versions/v14/)** · V15 in development
+**Public source archive** · **Latest verified: [V15](versions/v15/)**
 
 [Documentation](docs/README.md) · [Get started](docs/GettingStarted.md) · [Icon gallery](docs/Icons.md) · [Changelog](CHANGELOG.md) · [Architecture](docs/Architecture.md)
 
 ## Quick start
 
-1. In a new Roblox Studio place, create `ReplicatedStorage/EtherealUI` as a ModuleScript. Paste [EtherealUI.luau](versions/v14/EtherealUI.luau).
-2. Add a LocalScript in `StarterPlayerScripts` and paste the [showcase](versions/v14/Demo.client.luau), or use this minimal example.
+1. In a new Roblox Studio place, create `ReplicatedStorage/EtherealUI` as a ModuleScript. Paste [EtherealUI.luau](versions/v15/EtherealUI.luau).
+2. Add a LocalScript in `StarterPlayerScripts` and paste the [showcase](versions/v15/Demo.client.luau), or use this minimal example.
 3. Press **Play (F5)**. The GUI appears when the local player loads, not in edit mode.
 
 ~~~luau
@@ -38,35 +38,39 @@ No runtime package installation or external loader is needed. Source modules can
 - **V13 verified:** live-reference fidelity audit, whole-viewport native modal shade, OTP/currency/display refinements and Overview Area/Bar.
 - **V14 verified (scoped):** custom palettes, explicit UI keybinding, floating tab views and focus routing.
 
-[Full changelog](CHANGELOG.md) · [Latest release notes](versions/v14/Release_V14.md)
+- **V15 verified (scoped):** configurable six-action motion, account menu callbacks, and Studio shortcut fallback.
+
+[Full changelog](CHANGELOG.md) · [Latest release notes](versions/v15/Release_V15.md)
 
 ## Component API
 
 | Area | Includes |
 |---|---|
-| [Controls](versions/v14/Controls.md) | Buttons, switches, sliders, inputs, color and multi-select |
-| [Display](versions/v14/Display.md) | Cards, text, badges, lists, progress, layout primitives |
-| [Overlays](versions/v14/Overlays.md) | Search palette, dropdowns, drawers, dialogs and information tips |
-| [Charts](versions/v14/Charts.md) | Area, line, bar, donut, radial, radar, gauge, heatmap and more |
-| [Dashboard blocks](versions/v14/Blocks.md) | Data tables, usage, workflow, notifications, board and composer |
-| [Icons](docs/Icons.md) · [Themes](versions/v14/Themes.md) | 35 native icon keys, custom Roblox images, dark default and developer palettes |
+| [Controls](versions/v15/Controls.md) | Buttons, switches, sliders, inputs, color and multi-select |
+| [Display](versions/v15/Display.md) | Cards, text, badges, lists, progress, layout primitives |
+| [Overlays](versions/v15/Overlays.md) | Search palette, dropdowns, drawers, dialogs and information tips |
+| [Charts](versions/v15/Charts.md) | Area, line, bar, donut, radial, radar, gauge, heatmap and more |
+| [Dashboard blocks](versions/v15/Blocks.md) | Data tables, usage, workflow, notifications, board and composer |
+| [Icons](docs/Icons.md) · [Themes](versions/v15/Themes.md) | 35 native icon keys, custom Roblox images, dark default and developer palettes |
 
 ## Quality evidence
 
-| Evidence | V14 scoped verified result |
+| Evidence | V15 scoped verified result |
 |---|---|
 | Native Studio QA | 137 public factories; 0 extended/runtime failures |
-| Responsive text fit | See scoped native QA; physical Ctrl+K remains a known issue |
-| Ten-round startup fixture | Lazy: 9.4439 ms / 231 objects; eager: 37.3607 ms / 726 objects |
-| Comparison baseline | V13/V14: 680 measured mounts, equal initial object counts in all five startup fixtures; mixed timings |
+| Responsive text fit | See scoped native QA; physical keyboard delivery remains unverified |
+| Ten-round startup fixture | Lazy: 9.6281 ms / 231 objects; eager: 38.1154 ms / 726 objects |
+| Comparison baseline | V14/V15: 680 measured mounts, equal initial object counts in all five startup fixtures; mixed timings |
 
-[Native QA scope](versions/v14/QA.md) · [Paired benchmark methodology](versions/v14/Performance_V14.md) · [Source digests](versions/MANIFEST.md)
+[Native QA scope](versions/v15/QA.md) · [Paired benchmark methodology](versions/v15/Performance_V15.md) · [Source digests](versions/MANIFEST.md)
 
 The measured lazy/eager difference applies to the tested fixture, not every device or project. Headless timings do not measure Roblox FPS or GPU latency; native geometry assertions do not establish pixel-identical web rendering.
 
-**Known issue (V14):** Ctrl+K did not work in a physical Studio test despite passing simulated input and native programmatic checks. Use the Quick Search button beside the avatar. A fix is in development for V15; physical keyboard behavior is not certified.
+**Physical shortcut status:** The user reported satisfaction after changing a Studio setting. No independent physical shortcut counters were captured, and it is not established whether Ctrl+K now works. F4 is a configurable Studio fallback, not independently hardware-verified. Use the visible Quick Search button if a host shortcut is intercepted.
 
-[Popouts and focus](versions/v14/Popout_V14.md) · [Semantic palettes](versions/v14/Themes.md) · [Local UI keybinds](versions/v14/Controls.md)
+[Popouts and focus](versions/v15/Popout_V14.md) · [Semantic palettes](versions/v15/Themes.md) · [Local UI keybinds](versions/v15/Controls.md)
+
+[Window motion](versions/v15/WindowMotion_V15.md) · [Profile menu](versions/v15/Profile.md) · [Studio shortcut](versions/v15/SearchShortcut_V15.md)
 
 ## Version archive
 
@@ -74,6 +78,7 @@ Each folder is independent and retains its own historical source, API docs and s
 
 | Version | Highlights |
 |---|---|
+| [V15](versions/v15/) | Configurable motion, native profile/actions, opt-in Studio shortcut fallback |
 | [V14](versions/v14/) | Semantic palettes, local keybinds, independent floating tab views, scoped focus routing |
 | [V13](versions/v13/) | Modal inset fidelity, richer OTP/currency/status controls, Overview Bar/Area switch |
 | [V12](versions/v12/) | Actual entrance/exit motion, aligned disclosures, quantitative chart examples |
@@ -93,6 +98,6 @@ Each folder is independent and retains its own historical source, API docs and s
 
 ## Attribution
 
-Independent Roblox-native implementation, with design inspiration from [Ethereal UI](https://github.com/EtherealHQ/Ethereal-UI) by Saeful Rohman. Its [upstream MIT notice](versions/v14/NOTICE.md) is retained; this notice applies to the upstream work and is not a blanket license for independently authored code. The repository banner is original vector artwork, not an upstream logo or a screenshot.
+Independent Roblox-native implementation, with design inspiration from [Ethereal UI](https://github.com/EtherealHQ/Ethereal-UI) by Saeful Rohman. Its [upstream MIT notice](versions/v15/NOTICE.md) is retained; this notice applies to the upstream work and is not a blanket license for independently authored code. The repository banner is original vector artwork, not an upstream logo or a screenshot.
 
 Showcase data and workflows are local demonstrations. No external account, authentication backend, agent provider, file service, game automation or injection is connected. Real privileged operations belong in server-authorized application code.

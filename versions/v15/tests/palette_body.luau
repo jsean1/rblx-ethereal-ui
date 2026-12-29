@@ -1,0 +1,82 @@
+local function same(a,b) return a.R==b.R and a.G==b.G and a.B==b.B end
+local function hex(value) return Color3.fromHex(value) end
+local host=Instance.new("Folder")
+local base=UI.new({Parent=host,ReducedMotion=true});local defaults=base:GetDefaultPalette()
+assert(base:GetTheme()=="Dark" and base:GetThemeName()=="Ethereal Dark" and same(defaults.Background,hex("09090b")))
+local childCount=#host:GetChildren()
+local invalid=pcall(function() UI.new({Parent=host,Palette={Primary="#abcd"}}) end)
+assert(not invalid and #host:GetChildren()==childCount,"invalid constructor mounted UI")
+local changes,themeChanges=0,0
+local patch={Primary="#22d3ee",Background=hex("0b1220")}
+local u
+u=UI.new({Parent=host,ReducedMotion=true,Palette=patch,OnPaletteChanged=function(p,t)
+ changes+=1;assert(#t>0);p.Primary=hex("000000");t[1]="bad"
+ assert(not u:SetPalette({Primary="#000000"}),"recursive callback palette update accepted")
+end,OnThemeChanged=function() themeChanges+=1 end})
+assert(u:GetTheme()=="Custom" and u:GetThemeName()=="Custom" and same(u.tokens.Primary,hex("22d3ee")))
+patch.Primary="#ffffff";patch.Background=hex("ffffff");assert(same(u.tokens.Primary,hex("22d3ee")))
+local snapshot=u:GetPalette();snapshot.Primary=hex("ffffff");assert(same(u.tokens.Primary,hex("22d3ee")))
+defaults.Primary=hex("ffffff");assert(same(base:GetDefaultPalette().Primary,hex("3b82f6")))
+local w=u:CreateWindow({LoadAvatar=false});local tab=w:AddTab({Title="Home",IconName="home"})
+local page=tab.Content
+local act=u:Button(page,{Text="Primary",Variant="primary"})
+local button=act.Root
+local ghost=u:button(page,"Ghost",{BackgroundTransparency=1},"Surface");u:bind(ghost,"TextColor3","Muted")
+local literalColor=hex("abcdef");local literal=u:button(page,"Literal",{BackgroundColor3=literalColor})
+local preserved=u:create("TextButton",page,{Name="LiteralPreserve",Text="",BackgroundColor3=u.tokens.Hover,Active=true,Selectable=true})
+u:OnInteraction(preserved,function() end,{PreserveBackground=true})
+local preservedColor=preserved.BackgroundColor3
+local picker=u:ColorPicker(page,{Value="334455",Options={"27272A","FFFFFF"},Spectrum=false})
+local swatch=picker.Swatches[1];swatch.MouseEnter:Fire()
+local swatchColor=swatch.BackgroundColor3
+local select=u:Select(page,{Value="A",Options={"A","B"}});select:Open();assert(select:IsOpen())
+local card=assert(select._portalCard)
+local before=u:GetMetrics()
+local relevant,irrelevant,all=0,0,0
+local owner=u:create("Frame",page)
+local unsubscribe=u:ObservePaletteChanged(owner,function(p,changed)
+ relevant+=1;assert(same(p.Primary,u.tokens.Primary))
+end,{"Primary"})
+local unsubscribe2=u:ObservePaletteChanged(owner,function()irrelevant+=1 end,{"Chart5"})
+u:ObservePaletteChanged(owner,function(p,changed)all+=1;assert(changed[1]~="bad" and not same(p.Primary,hex("000000"))) end)
+before=u:GetMetrics()
+button.MouseEnter:Fire()
+local input={UserInputType=Enum.UserInputType.MouseButton1,KeyCode=Enum.KeyCode.Unknown,Position=Vector2.new()}
+button.InputBegan:Fire(input);assert(u._activePress)
+ghost.SelectionGained:Fire();literal.MouseEnter:Fire();preserved.MouseEnter:Fire()
+local activeMotion=button.BackgroundTransparency
+local oldPrimary=u.tokens.Primary
+assert(not u:SetPalette({Primary="#00ff00",NoSuchToken="#ffffff"}))
+assert(changes==0 and relevant==0 and same(u.tokens.Primary,oldPrimary) and u:GetMetrics().CreatedInstances==before.CreatedInstances)
+for _,bad in ipairs({"blue","#12345678"," #123456","12",true,Color3.new(0/0,1,0),Color3.new(2,0,0)}) do assert(not u:SetPalette({Primary=bad})) end
+local m=u:GetMetrics();assert(u:SetPalette({Primary="22D3EE"}));assert(changes==0 and u:GetMetrics().ThemeWrites==m.ThemeWrites)
+assert(u:SetPalette({Primary="#7C3AED",Surface="#202A38",Hover="#445566",Background="#101924",Text="#EFEFEF",Popover="#2C3544",Muted="#848484"}))
+assert(changes==1 and relevant==1 and irrelevant==0 and all==1)
+assert(same(button.BackgroundColor3,u:_hoverColor("Primary",u.tokens.Primary,true)) and u._activePress and button.BackgroundTransparency==activeMotion)
+assert(same(ghost.BackgroundColor3,u.tokens.Hover) and same(ghost.TextColor3,u.tokens.Text))
+assert(same(literal.BackgroundColor3,u.tokens.Hover) and same(preserved.BackgroundColor3,preservedColor))
+assert(same(swatch.BackgroundColor3,swatchColor),"literal swatch was recolored by palette")
+assert(same(card.BackgroundColor3,u.tokens.Popover) and select._portalCard==card and select:IsOpen(),"open popup recolored/recreated incorrectly")
+button.MouseLeave:Fire();assert(not u._activePress and same(button.BackgroundColor3,u.tokens.Primary))
+ghost.SelectionLost:Fire();assert(same(ghost.BackgroundColor3,u.tokens.Surface) and same(ghost.TextColor3,u.tokens.Muted) and ghost.BackgroundTransparency==1)
+literal.MouseLeave:Fire();assert(same(literal.BackgroundColor3,literalColor))
+preserved.MouseLeave:Fire();assert(same(preserved.BackgroundColor3,preservedColor))
+swatch.MouseLeave:Fire();assert(same(swatch.BackgroundColor3,swatchColor))
+local after=u:GetMetrics()
+assert(after.CreatedInstances==before.CreatedInstances and after.LiveInstances==before.LiveInstances and after.Connections==before.Connections)
+assert(same(base.tokens.Primary,hex("3B82F6")) and base:GetTheme()=="Dark","separate UI recolored")
+unsubscribe();unsubscribe();unsubscribe2();owner:Destroy();drain()
+assert(u:SetPalette({Primary="#FF0000"}));assert(relevant==1 and all==1)
+select:Close()
+local deferred=w:AddTab({Title="Lazy",Build=function(t)t.TestButton=u:Button(t.Content,{Text="Lazy",Variant="primary"}) end})
+assert(not deferred.Built)
+w:SelectTab(deferred);assert(same(deferred.TestButton.Root.BackgroundColor3,u.tokens.Primary))
+assert(u:ResetPalette() and u:GetTheme()=="Dark" and themeChanges==1)
+assert(same(deferred.TestButton.Root.BackgroundColor3,hex("3B82F6")))
+assert(u:SetTheme({Surface="#112233"}) and u:GetTheme()=="Custom")
+assert(not u:SetTheme("Light") and not u:ToggleTheme())
+assert(u:SetTheme("Ethereal Dark") and u:GetTheme()=="Dark")
+local beforeDestroy=u:GetMetrics();local unsubAfter=u:ObservePaletteChanged(u.Root,function()error("destroyed UI callback")end)
+u:Destroy();unsubAfter();assert(not u:SetPalette({Primary="#FFFFFF"}))
+base:Destroy()
+print("V14 palette PASS: atomic constructor/patch, strict colors, snapshots/isolation, no-op, active hover/press/focus/literal, popup/lazy, observer dependency/cleanup, reentrancy, reset and no GUI/connection growth")

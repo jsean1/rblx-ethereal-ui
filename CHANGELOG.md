@@ -4,9 +4,11 @@
 
 Each version links to a self-contained historical snapshot; sources and API docs belong to that version. This is an archive changelog, not a claim of published package-manager or GitHub Release tags.
 
-## In development — V15
+## [V15](versions/v15/) — verified (scoped)
 
-Window/action motion and profile menu improvements; physical Ctrl+K correction under development.
+Six independent native motion configurations, actual native profile actions and configurable Studio shortcut fallback. Native QA: 137 factories, zero extended/runtime failures; matched 680 structural mounts. [Release notes](versions/v15/Release_V15.md).
+
+**Physical shortcut status:** The user reported satisfaction after changing a Studio setting. No independent physical shortcut counters were captured, and it is not established whether Ctrl+K now works. F4 is a configurable Studio fallback, not independently hardware-verified. Use the visible Quick Search button if a host shortcut is intercepted.
 
 ## [V14](versions/v14/) — verified (scoped)
 

@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [Changelog](../CHANGELOG.md) · [Release source integrity](../versions/MANIFEST.md)
 
-**Latest verified release: [V14](../versions/v14/)**. V15 remains in development.
+**Latest verified release: [V15](../versions/v15/)**. 
 
 ## Learn and build
 
@@ -11,28 +11,34 @@
 | [Getting started](GettingStarted.md) | Set up the ModuleScript and a matching showcase, then build an interface |
 | [Architecture](Architecture.md) | Understand source modules, lifecycle, state, lazy mounting and tests |
 | [Native icon gallery](Icons.md) | Visual reference for all 35 native icon keys, customization and aliases |
-| [Themes](../versions/v14/Themes.md) | Dark default with developer palettes and typography roles |
+| [Themes](../versions/v15/Themes.md) | Dark default with developer palettes and typography roles |
 
 ## Component reference
 
 | Families | Documentation |
 |---|---|
-| Inputs and actions | [Controls](../versions/v14/Controls.md) |
-| Layout and presentation | [Display](../versions/v14/Display.md) |
-| Menus, search and dialogs | [Overlays](../versions/v14/Overlays.md) |
-| Data visualization | [Charts](../versions/v14/Charts.md) |
-| Dashboard compositions | [Blocks](../versions/v14/Blocks.md) |
+| Inputs and actions | [Controls](../versions/v15/Controls.md) |
+| Layout and presentation | [Display](../versions/v15/Display.md) |
+| Menus, search and dialogs | [Overlays](../versions/v15/Overlays.md) |
+| Data visualization | [Charts](../versions/v15/Charts.md) |
+| Dashboard compositions | [Blocks](../versions/v15/Blocks.md) |
 
 ## Verify and extend
 
-- [V14 release notes](../versions/v14/Release_V14.md) and [showcase](../versions/v14/Demo_V14.md).
-- [Native Studio QA](../versions/v14/QA.md): engine behavior and geometry assertions.
-- [Performance methodology](../versions/v14/Performance_V14.md): matched structural benchmark and limitations.
+- [V15 release notes](../versions/v15/Release_V15.md) and [showcase](../versions/v15/Demo_V15.md).
+- [Native Studio QA](../versions/v15/QA.md): engine behavior and geometry assertions.
+- [Performance methodology](../versions/v15/Performance_V15.md): matched structural benchmark and limitations.
 - [All version snapshots](../versions/MANIFEST.md): exact source provenance, checksums and preserved history.
-- [Upstream attribution](../versions/v14/NOTICE.md): applicable MIT notice.
+- [Upstream attribution](../versions/v15/NOTICE.md): applicable MIT notice.
 
 - [Feature survey](FeatureSurvey.md): existing coverage and future UI improvements.
 
-**Known issue (V14):** Ctrl+K did not work in a physical Studio test despite passing simulated input and native programmatic checks. Use the Quick Search button beside the avatar. A fix is in development for V15; physical keyboard behavior is not certified.
+**Physical shortcut status:** The user reported satisfaction after changing a Studio setting. No independent physical shortcut counters were captured, and it is not established whether Ctrl+K now works. F4 is a configurable Studio fallback, not independently hardware-verified. Use the visible Quick Search button if a host shortcut is intercepted.
 
-[Popout API](../versions/v14/Popout_V14.md) · [Palette API](../versions/v14/Themes.md) · [Local keybinds](../versions/v14/Controls.md)
+[Popout API](../versions/v15/Popout_V14.md) · [Palette API](../versions/v15/Themes.md) · [Local keybinds](../versions/v15/Controls.md)
+
+## V15 window motion, profile and shortcuts
+
+[Motion configuration](../versions/v15/WindowMotion_V15.md) · [Profile actions](../versions/v15/Profile.md) · [Studio shortcut fallback](../versions/v15/SearchShortcut_V15.md)
+
+V15 supports six validated native per-action motion configurations, actual caller-defined profile actions, and an opt-in function-key fallback for Quick Search. Scoped native and structural checks passed; physical keyboard delivery remains unverified.
