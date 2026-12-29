@@ -1,4 +1,4 @@
-# Ethereal Studio UI — V13 gap survey and V14 recommendation
+# Ethereal Studio UI — V13 gap survey and V14 results
 
 **Scope:** ordinary UI components for a developer-owned Roblox experience. This is a read-only survey of the V13 module/API/docs and public upstream references; no runtime changes are implied. Public repositories and docs below establish that features exist in established projects, not a market-share ranking or exhaustive popularity measurement. None of the remote loaders, executor APIs, game automation, external authentication, filesystem mechanisms or source implementations from script-oriented libraries are candidates.
 
@@ -11,7 +11,7 @@
 | Buttons/loading/press, toggle, checkboxes, radio, sliders, numbers, inputs, OTP/password, color, tags, dropdown, multi-select | **Implemented.** Individual handles have value APIs and callbacks; no uniform value-subscription/dependency/persistence registry across all controls. |
 | Command palette, search within tabs, context menus, tooltip/info tip, dialogs/drawers, toast/notifications | **Implemented.** Search already has group, path, description and keyword metadata, collapse groups, keyboard selection and lazy navigation. Ctrl+K is functional; shortcut strings elsewhere are display hints. |
 | Dashboard/analytics, data table sorting/filter/paging, progress, 12 chart factories, 35 native icon keys, workflows, local chat/composer | **Implemented.** Table pagination bounds visible rows. No generic fixed-row virtual list or caller-fed rolling console. |
-| Theme personalization | **V13 default is dark-only.** V14 custom palette configuration is now explicitly requested; preserve default Dark and add opt-in palettes. Existing launcher/brand/tab image customization remains. |
+| Theme personalization | **V13 default is dark-only.** V14 custom palette configuration is implemented with default Dark and opt-in palettes. Existing launcher/brand/tab image customization remains. |
 | Accessibility/input | **Partial.** Native Activated and selection/focus, gamepad chart navigation, touch gesture support and reduced motion exist; not a certified platform-wide accessibility/input matrix. |
 
 ## What the references actually offer
@@ -41,4 +41,6 @@
 - **Color-picker alpha channel:** reference Fluent/Rayfield expose this, while existing ColorPicker is HSV/hex. Low standalone impact; add when app-supplied transparency needs justify it.
 - **System blur and extra image assets:** not recommended by default. V13 already has refined shade behavior, default dark appearance and lightweight native icon geometry. Full-screen textures, third-party sprite downloads, or global post-processing would compromise scope/performance.
 
-**V14 requested scope (pending verification):** custom palette configuration, explicit local UI keybinding, independent floating tab views. Preserve default appearance and native lifecycle. Additional dependency wiring, sidebar grouping and data persistence remain candidates, not verified releases. Floating view ownership, authorization and state-restoration tests are required. The value comes from reusable normal UI interactions and developer ergonomics, not more arbitrary component count.
+**V14 implemented (scoped native QA passed):** custom palette configuration, explicit local UI keybinding, independent floating tab views. Preserve default appearance and native lifecycle. Additional dependency wiring, sidebar grouping and data persistence remain candidates, not verified releases. Floating view ownership, authorization and state-restoration tests are required. The value comes from reusable normal UI interactions and developer ergonomics, not more arbitrary component count.
+
+**Known issue (V14):** Ctrl+K did not work in a physical Studio test despite passing simulated input and native programmatic checks. Use the Quick Search button beside the avatar. A fix is in development for V15; physical keyboard behavior is not certified.

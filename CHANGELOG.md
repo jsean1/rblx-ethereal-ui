@@ -4,9 +4,15 @@
 
 Each version links to a self-contained historical snapshot; sources and API docs belong to that version. This is an archive changelog, not a claim of published package-manager or GitHub Release tags.
 
-## In development — V14
+## In development — V15
 
-Custom palette configuration, local UI keybinding and independent floating tab views are requested, not yet released.
+Window/action motion and profile menu improvements; physical Ctrl+K correction under development.
+
+## [V14](versions/v14/) — verified (scoped)
+
+Custom semantic palettes, local UI keybinds, independent native floating tab views, and full-height selection stripe. Native QA: 137 factories, zero extended/runtime failures. [Release notes](versions/v14/Release_V14.md).
+
+**Known issue (V14):** Ctrl+K did not work in a physical Studio test despite passing simulated input and native programmatic checks. Use the Quick Search button beside the avatar. A fix is in development for V15; physical keyboard behavior is not certified.
 
 ## [V13](versions/v13/) — verified
 

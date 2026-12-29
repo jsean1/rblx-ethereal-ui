@@ -1,8 +1,8 @@
 # Release source provenance
 
-Standalone ModuleScript and demonstration LocalScript snapshots with their historical documentation. V9–V13 additionally include modular source, portable build and test scripts. Excludes bulky Studio places, ZIP duplicates, screenshots, proof logs, and historical test-only files. Variant sources are extracted exactly from named historical places. Source records describe project provenance only.
+Standalone ModuleScript and demonstration LocalScript snapshots with their historical documentation. V9–V14 additionally include modular source, portable build and test scripts. Excludes bulky Studio places, ZIP duplicates, screenshots, proof logs, and historical test-only files. Variant sources are extracted exactly from named historical places. Source records describe project provenance only.
 
-All numbered versions V1–V13 are present. V3, V4 and V6 also retain their original pre-refinement source snapshots.
+All numbered versions V1–V14 are present. V3, V4 and V6 also retain their original pre-refinement source snapshots.
 
 | Version | Variant | Module bytes | Module SHA-256 |
 |---|---|---:|---|
@@ -22,6 +22,7 @@ All numbered versions V1–V13 are present. V3, V4 and V6 also retain their orig
 | [11.0.0](v11/EtherealUI.luau) | release | 384,328 | `629789e74cc80fb375de8e27dad00f280e2336eb9830a76bb6da2ce06eb6e8ef` |
 | [12.0.0](v12/EtherealUI.luau) | release | 403,195 | `56b3f92e79eb6b64a4c4cddb3ee4bd298b1c1f69b759d82b6e3996819cd84688` |
 | [13.0.0](v13/EtherealUI.luau) | release | 422,104 | `0d580577c4ada2d98b2456c83b0fe0f698d9d901fd2ac1d675cc2cdb74d8d703` |
+| [14.0.0](v14/EtherealUI.luau) | release | 456,328 | `2810aa71f6f3dc2fe8539b9c0b80c4fb0faadd9c84648d3d73a3a85e8306519b` |
 
 Detailed source records and demo digests are in [manifest.json](manifest.json). Supporting docs are copied from each historical version; original pre-refinement variant docs were not separately preserved. V9 README and paired-test path were adapted to work from this source-only repository without changing the release sources. All staged release files have checksums in [SHA256SUMS](SHA256SUMS).
 
@@ -32,3 +33,5 @@ Final V10 native QA: FULL PASS against exact final source hash; 135 factories, z
 Final V11 native QA: FULL PASS against exact final source hash; 135 factories, zero extended/runtime failures, 103 text-fit checks across seven pages. See [V11 QA](v11/QA.md) and [paired performance](v11/Performance_V11.md).
 
 V12 QA2 and V13 scoped native QA: FULL PASS on exact production source digests, 135 factories each and zero extended/runtime failures. See [V12 QA](v12/QA.md), [V13 QA](v13/QA.md), [V12 performance](v12/Performance_V12.md), and [V13 performance](v13/Performance_V13.md).
+
+V14 scoped native QA: FULL PASS on exact module, 137 factories, zero extended/runtime failures. Physical Ctrl+K failed in Studio despite synthetic checks; use visible search button. See [V14 QA](v14/QA.md) and [V14 performance](v14/Performance_V14.md).

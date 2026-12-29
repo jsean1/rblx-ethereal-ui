@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Getting started](GettingStarted.md) · [Source provenance](../versions/MANIFEST.md)
 
-Ethereal is a native, imperative Roblox UI toolkit. It translates an Ethereal-inspired visual system into Luau GUI factories; it is not a React runtime, Fusion dependency, or web view. This guide covers the V13-verified structure. Later release-specific deltas are documented in their own version folders.
+Ethereal is a native, imperative Roblox UI toolkit. It translates an Ethereal-inspired visual system into Luau GUI factories; it is not a React runtime, Fusion dependency, or web view. This guide covers the V14-verified structure. Later release-specific deltas are documented in their own version folders.
 
 ## Source and distribution
 
@@ -19,16 +19,16 @@ EtherealUI.luau + Demo.client.luau
          └── build_places.py → independent Roblox Studio showcase
 ~~~
 
-The six source files are combined in a deterministic order by [build.py](../versions/v13/build.py). The build registers each named component factory and supported aliases on the core UI object; it is not a runtime network bundler. For runtime use, copy the generated ModuleScript once into ReplicatedStorage, then require it from a LocalScript.
+The six source files are combined in a deterministic order by [build.py](../versions/v14/build.py). The build registers each named component factory and supported aliases on the core UI object; it is not a runtime network bundler. For runtime use, copy the generated ModuleScript once into ReplicatedStorage, then require it from a LocalScript.
 
 | Module | Responsibilities |
 |---|---|
-| [Core](../versions/v13/Core.luau) | ScreenGui, palette and font roles, factories, connection scopes, reduced motion, scoped tweens, native icons, window geometry, tab navigation and quick search |
-| [Controls](../versions/v13/Controls.luau) | Input controls, values, validation, button states and local callbacks |
-| [Display](../versions/v13/Display.luau) | Surface cards, hierarchy, text, compact status and presentation primitives |
-| [Overlays](../versions/v13/Overlays.luau) | Shared lazy portal, menus, command search, focus and dismissal |
-| [Charts](../versions/v13/Charts.luau) | Chart models, measured geometry, bounded redraw and pointer inspection |
-| [Blocks](../versions/v13/Blocks.luau) | Data tables, dashboards, workflow and example application widgets |
+| [Core](../versions/v14/Core.luau) | ScreenGui, palette and font roles, factories, connection scopes, reduced motion, scoped tweens, native icons, window geometry, tab navigation and quick search |
+| [Controls](../versions/v14/Controls.luau) | Input controls, values, validation, button states and local callbacks |
+| [Display](../versions/v14/Display.luau) | Surface cards, hierarchy, text, compact status and presentation primitives |
+| [Overlays](../versions/v14/Overlays.luau) | Shared lazy portal, menus, command search, focus and dismissal |
+| [Charts](../versions/v14/Charts.luau) | Chart models, measured geometry, bounded redraw and pointer inspection |
+| [Blocks](../versions/v14/Blocks.luau) | Data tables, dashboards, workflow and example application widgets |
 
 ## Lifecycle and state
 
@@ -42,9 +42,13 @@ The six source files are combined in a deterministic order by [build.py](../vers
 
 V12 introduces a cancellable, position-only entrance and exit on the actual native window, rather than scaling content or allocating a full-window texture. A logically hidden window can remain rendered briefly during dismissal; application code should query IsVisible rather than inspect Root.Visible. Input is guarded during motion, and a completion token prevents an interrupted exit from destroying a reopened window. Reduced motion and disabled visibility animation settle immediately. The [Radix animation guide](https://www.radix-ui.com/primitives/docs/guides/animation) informs retaining exit content; [Material Design 3 motion](https://m3.material.io/styles/motion/easing-and-duration) informs distinct entry/exit pacing. Native Roblox [UI animation](https://create.roblox.com/docs/ui/animation), [CanvasGroup](https://create.roblox.com/docs/reference/engine/classes/CanvasGroup) and [accessibility](https://create.roblox.com/docs/production/publishing/accessibility) documentation grounds the engine implementation and reduced-motion handling. The choice of 56px, 300ms entry and 240ms exit is implementation-specific, not a claim to exact web motion tokens or a verified GPU performance improvement. Scoped native QA2 verified motion and input guard lifecycle.
 
+## V14 opt-in state and floating views
+
+Developer-provided semantic palettes merge atomically, validate values and repaint only affected effective properties. Palette observers are owner-scoped and may specify dependencies. A floating tab is a separate single-tab native window using an explicit BuildPopout or Build callback; the original stays intact. One focused-window input dispatcher routes header Ctrl+K, and one independent lazy keybind dispatcher handles explicitly declared local UI actions. Both guard focus, modal, processed and hidden-state paths. Scoped native verification passed; physical Ctrl+K remains a known issue.
+
 ## Performance design
 
-The library intentionally uses native engine layout/GUI primitives instead of HTML rendering and avoids idle frame polling. Lazy tabs, deferred popup construction and reusable hover instances trade immediate mounting overhead for first-use work. Fixture-specific native and headless results are separately documented in [QA](../versions/v13/QA.md) and [Performance V13](../versions/v13/Performance_V13.md). More capable charts consume more geometry; a universal performance increase is not claimed.
+The library intentionally uses native engine layout/GUI primitives instead of HTML rendering and avoids idle frame polling. Lazy tabs, deferred popup construction and reusable hover instances trade immediate mounting overhead for first-use work. Fixture-specific native and headless results are separately documented in [QA](../versions/v14/QA.md) and [Performance V14](../versions/v14/Performance_V14.md). More capable charts consume more geometry; a universal performance increase is not claimed.
 
 ## Rebuild and verify
 
@@ -65,3 +69,7 @@ Other portable tests are stored in that version's tests folder. The structural f
 ## Documentation design references
 
 The repository's information architecture follows three useful public patterns: [shadcn/ui](https://github.com/shadcn-ui/ui) keeps its introduction brief and links to component documentation; [Radix Primitives](https://github.com/radix-ui/primitives) separates installation, documentation and releases; [Fusion](https://github.com/dphfox/Fusion) places an immediate starting path and its Luau scope up front. [Roblox react-luau](https://github.com/Roblox/react-luau) also separates library modules, docs and assets. For general developer-tool repositories, [Microsoft VS Code](https://github.com/microsoft/vscode) separates the repository/source from the distributed product and links to build and contribution guidance; [Bun](https://github.com/oven-sh/bun) pairs a concise description with immediate runnable examples and grouped technical links; [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) uses a short overview and direct documentation rather than putting its full API in the front page. These projects inform repository organization only, not the implementation, branding or licensing of Ethereal Studio UI.
+
+**Known issue (V14):** Ctrl+K did not work in a physical Studio test despite passing simulated input and native programmatic checks. Use the Quick Search button beside the avatar. A fix is in development for V15; physical keyboard behavior is not certified.
+
+[Popout API](../versions/v14/Popout_V14.md) · [Palette API](../versions/v14/Themes.md) · [Local keybinds](../versions/v14/Controls.md)
