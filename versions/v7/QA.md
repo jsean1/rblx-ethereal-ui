@@ -78,7 +78,7 @@ Reference cross-check: [official overview](https://ethereal-ui.js.org/components
 | Board and chat | Kanban category/search/drag/create-task dialog; threaded messages, tool results, code artifact copy | V7 board adds explicit lane movement, literal category/title search, lane filtering and local creation; thread supports messages, expandable tool result and reply. The board uses native menu actions rather than HTML5 drag/drop; richer code artifact handling remains partial. | Mock can check local actions and callbacks; real drag behavior requires native pointer test. No OS clipboard bypass. |
 | Administrative | Login, profile, RBAC/team controls, billing/security, ledger and approvals | Local forms and callbacks, test data and role/approval state. | Real identity, SSO, 2FA, password changes, payment, role authorization, banking and network services are intentionally not enabled; server owner must authorize every real action. |
 | File/copy | Clipboard and device upload | Explicitly select text for native manual copy; caller supplies attachment metadata/progress. | No privileged clipboard or file system hooks. |
-| Themes/ecosystem | Light/dark, extensive community palettes, CSS/React/CLI/MCP packages | One dark palette by user request; Luau module, examples and docs. | No React CSS/DOM, npm CLI, external registry or theme browser embedded. |
+| Themes/ecosystem | Light/dark, extensive community palettes, CSS/React/CLI/MCP packages | One dark palette; Luau module, examples and docs. | No React CSS/DOM, npm CLI, external registry or theme browser embedded. |
 
 ### V7 evidence rules
 

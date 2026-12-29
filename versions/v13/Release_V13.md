@@ -1,6 +1,6 @@
 # V13 live-reference fidelity review
 
-This release revisited the official Ethereal component and chart documentation and reconciled native presentation/behavior with the approved Roblox workflow. See [Fidelity_V13.md](Fidelity_V13.md) for 98 documented routes and the remaining web/native distinctions.
+This release revisited the official Ethereal component and chart documentation and reconciled native presentation/behavior with the native Roblox workflow. See [Fidelity_V13.md](Fidelity_V13.md) for 98 documented routes and the remaining web/native distinctions.
 
 - True modal backdrop uses a native safe-area complement, not global blur or CoreGui changes; modal sizes and top placement refined.
 - Display: semantic Badge/Chip/Kbd, aligned segmented tabs and durable selected-state repaint, progress size/color/header/value and circular rendering.
@@ -8,7 +8,7 @@ This release revisited the official Ethereal component and chart documentation a
 - Actual Overview Area/Bar selection changes real rendered chart, preserves timeframe and mounts one chart.
 - Existing animation, rounded window, independent chart hover, search hierarchy, data table and workflow behavior remains.
 
-Display documented 100 repeated updates with zero additional GUI instances; new requested control and backdrop features have explicit transient/structural costs.
+Display documented 100 repeated updates with zero additional GUI instances; new control and backdrop features have explicit transient/structural costs.
 
 ## Final V13 native Studio QA — FULL PASS
 

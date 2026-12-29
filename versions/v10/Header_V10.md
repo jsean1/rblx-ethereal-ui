@@ -1,6 +1,6 @@
 # V10: profile-adjacent Quick Search trigger, screen-centered menu
 
-The Quick Search trigger stays immediately left of the account avatar, as requested for the V9-style header. The **opened command palette**, rather than its trigger, is centered in the available ScreenGui overlay. Trigger layout updates when the window changes size or maximizes/restores; modal placement follows the screen viewport. No frame polling.
+The Quick Search trigger stays immediately left of the account avatar. The **opened command palette**, rather than its trigger, is centered in the available ScreenGui overlay. Trigger layout updates when the window changes size or maximizes/restores; modal placement follows the screen viewport. No frame polling.
 
 Trigger is capped at 194px with an exact 8px gap before the profile:
 - Full: 184–194px, icon, text and Ctrl+K hint.

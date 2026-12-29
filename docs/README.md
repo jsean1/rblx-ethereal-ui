@@ -4,6 +4,15 @@
 
 **Latest verified release: [V15](../versions/v15/)**. 
 
+## Developer documentation
+
+| Guide | Coverage |
+|---|---|
+| [Developer API](Developer.md) | Usage, exported factories, configurations, object methods, examples and lifecycle |
+| [Controls, display and overlays](ControlsAndOverlays.md) | Input, state, menu and dialog contracts |
+| [Charts and dashboard blocks](ChartsAndBlocks.md) | Data inputs, handle methods and composition examples |
+| [Build and test](Development.md) | Source layout, reproducible build, regression tests and performance methodology |
+
 ## Learn and build
 
 | Guide | Purpose |
@@ -34,7 +43,7 @@
 
 - [Feature survey](FeatureSurvey.md): existing coverage and future UI improvements.
 
-**Physical shortcut status:** The user reported satisfaction after changing a Studio setting. No independent physical shortcut counters were captured, and it is not established whether Ctrl+K now works. F4 is a configurable Studio fallback, not independently hardware-verified. Use the visible Quick Search button if a host shortcut is intercepted.
+**Physical shortcut status:** Physical delivery of Ctrl+K and the configurable F4 fallback has not been independently verified. Studio may intercept shortcuts before the experience receives them. Use the visible Quick Search button if a host shortcut is intercepted.
 
 [Popout API](../versions/v15/Popout_V14.md) · [Palette API](../versions/v15/Themes.md) · [Local keybinds](../versions/v15/Controls.md)
 

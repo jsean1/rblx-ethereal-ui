@@ -1,5 +1,5 @@
 # V3 design decisions and review build
-This iteration is a separate working copy; V2 is untouched. The user requested direct Studio review before file delivery.
+V3 is an independent release snapshot; V2 remains unchanged.
 
 ## Typography
 The [official Ethereal stylesheet](https://github.com/EtherealHQ/Ethereal-UI/blob/main/packages/ui/src/styles/globals.css) declares Inter as its default sans-serif family and JetBrains Mono as its monospace family (lines 70–71 at review time). Roblox's official [Inter font family](https://create.roblox.com/store/asset/12187365364/Inter) is asset 12187365364, creator Roblox (verified asset metadata Type 73/FontFamily, native styles Thin through Black). Core maps the former Gotham text roles to native FontFace descriptors from this exact Inter asset, not a browser or custom font installer. The supported [Font datatype](https://create.roblox.com/docs/reference/engine/datatypes/Font) exposes weight and style. Builder Sans is the descriptor fallback; UseInter=false selects it explicitly. Roblox cannot directly import an arbitrary desktop font file, so JetBrains Mono is not assumed available. Hover changes color emphasis without changing font metrics.

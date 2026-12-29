@@ -8,7 +8,7 @@ Each version links to a self-contained historical snapshot; sources and API docs
 
 Six independent native motion configurations, actual native profile actions and configurable Studio shortcut fallback. Native QA: 137 factories, zero extended/runtime failures; matched 680 structural mounts. [Release notes](versions/v15/Release_V15.md).
 
-**Physical shortcut status:** The user reported satisfaction after changing a Studio setting. No independent physical shortcut counters were captured, and it is not established whether Ctrl+K now works. F4 is a configurable Studio fallback, not independently hardware-verified. Use the visible Quick Search button if a host shortcut is intercepted.
+**Physical shortcut status:** Physical delivery of Ctrl+K and the configurable F4 fallback has not been independently verified. Studio may intercept shortcuts before the experience receives them. Use the visible Quick Search button if a host shortcut is intercepted.
 
 ## [V14](versions/v14/) — verified (scoped)
 

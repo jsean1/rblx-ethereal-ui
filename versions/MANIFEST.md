@@ -1,6 +1,6 @@
 # Release source provenance
 
-Standalone ModuleScript and demonstration LocalScript snapshots with their historical documentation. V9–V15 additionally include modular source, portable build and test scripts. Excludes bulky Studio places, ZIP duplicates, screenshots, proof logs, and historical test-only files. Variant sources are extracted exactly from named historical places. Source records describe project provenance only.
+Standalone ModuleScript and demonstration LocalScript snapshots with technical documentation for each release. Historical technical prose has been editorially standardized to remove conversational and personal references. Numbered source code, demo sources, test sources and build scripts are byte-identical to their archived release copies; documentation hashes reflect the current edited text. V9–V15 additionally include modular source, portable build and test scripts. Excludes bulky Studio places, ZIP duplicates, screenshots, proof logs, and historical test-only files. Variant sources are extracted exactly from named historical places. Source records describe project provenance only.
 
 All numbered versions V1–V15 are present. V3, V4 and V6 also retain their original pre-refinement source snapshots.
 
@@ -37,4 +37,4 @@ V12 QA2 and V13 scoped native QA: FULL PASS on exact production source digests, 
 
 V14 scoped native QA: FULL PASS on exact module, 137 factories, zero extended/runtime failures. Physical Ctrl+K failed in Studio despite synthetic checks; use visible search button. See [V14 QA](v14/QA.md) and [V14 performance](v14/Performance_V14.md).
 
-V15 scoped native QA: FULL PASS on exact module, 137 factories, zero extended/runtime failures. User reported satisfaction after changing a Studio setting; physical Ctrl+K/F4 delivery was not independently verified. See [V15 QA](v15/QA.md) and [V15 performance](v15/Performance_V15.md).
+V15 scoped native QA: FULL PASS on exact module, 137 factories, zero extended/runtime failures. Physical Ctrl+K/F4 delivery was not independently verified. See [V15 QA](v15/QA.md) and [V15 performance](v15/Performance_V15.md).

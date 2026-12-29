@@ -1,5 +1,5 @@
 # Two built-in themes
-The top-right theme control animates its thumb over 180 ms, updates semantic color bindings and adjusts corner radii without reconstructing the window. Theme defaults are **Ethereal Default Dark** and **Claude Plus Light**, exactly the two presets requested. `GetThemeName()` returns the displayed name, while `GetTheme()` returns Dark/Light for compatibility.
+The top-right theme control animates its thumb over 180 ms, updates semantic color bindings and adjusts corner radii without reconstructing the window. Theme defaults are **Ethereal Default Dark** and **Claude Plus Light**. `GetThemeName()` returns the displayed name, while `GetTheme()` returns Dark/Light for compatibility.
 
 | Role | Ethereal Dark | Claude Plus |
 |---|---|---|

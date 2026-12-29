@@ -34,7 +34,7 @@ Popup median is 27.6% higher while p95 is lower; chart synchronous dispatch medi
 
 ## V12 chart-specific fidelity and pointer benchmark
 
-Separate component-owner paired structural chart test `tests/bench_chart_v12.py` (also documented in `Charts.md`): same 410×180 plot, dataset and pointer sequence; seven runs ×10,000 moves per chart and version (70,000 per fixture/revision). Final component-only cloud mock results:
+Separate paired structural chart test `tests/bench_chart_v12.py` (also documented in `Charts.md`): same 410×180 plot, dataset and pointer sequence; seven runs ×10,000 moves per chart and version (70,000 per fixture/revision). Final component-only structural mock results:
 
 | Chart | GUI creations V11→V12 | Mount ms V11→V12 | Pointer μs/update V11→V12 |
 |---|---:|---:|---:|

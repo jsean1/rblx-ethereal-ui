@@ -51,7 +51,7 @@ For example:
     })
 
 Omitted semantic colors use the Ethereal Dark defaults. The demo ships with an
-empty override table, retaining the approved default dark appearance. Only
+empty override table, retaining the default dark appearance. Only
 known role names and valid Color3 or six-digit hexadecimal values are
 accepted.
 

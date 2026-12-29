@@ -1,9 +1,9 @@
 # V5 showcase workflow and local actions
 
 Workflow stages now have a summary, expanded detailed description, status metadata,
-and a distinct illustrative icon. The requested image-like preview uses small native
+and a distinct illustrative icon. The illustration preview uses small native
 GUI compositions (document, palette, dashboard revenue cards and bars, or account table).
-These are illustrations of sample activity, not screenshots of a user's desktop,
+These are illustrations of sample activity, not desktop screenshots,
 not fetched assets, and not evidence of an actual AI agent executing work.
 Selecting another stage destroys the prior preview; repeated selection does not
 rebuild it. Workflow Preview remains in its fixed clipped 100px slot.

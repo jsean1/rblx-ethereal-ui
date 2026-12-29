@@ -129,7 +129,7 @@ The source is event-driven. Only visible tab content is initially built; popup c
 
 Exact scoped native Studio QA passed 137/137 factories with all extended assertions passing and zero runtime issues. Production module SHA-256 0cc75ec3398cb03b77a465f6c542b71633ee836f2a4e969668b6e3c25757f453, 482,024 bytes. Ten-round native startup fixture: eager median/p95 38.1154/45.2262 ms (726 objects), lazy 9.6281/10.4205 ms (231 objects), and content 9.9338/12.2119 ms (246 objects). Lazy median is 74.74% lower and initial objects 68.18% fewer than eager on this same fixture. Equal-work V14/V15 structural benchmark: 680 measured mounts, identical startup descendants and connections across all five fixtures, mixed timing results. No universal speed, FPS or rendering claim.
 
-**Physical shortcut status:** The user reported satisfaction after changing a Studio setting. No independent physical shortcut counters were captured, and it is not established whether Ctrl+K now works. F4 is a configurable Studio fallback, not independently hardware-verified. Use the visible Quick Search button if a host shortcut is intercepted.
+**Physical shortcut status:** Physical delivery of Ctrl+K and the configurable F4 fallback has not been independently verified. Studio may intercept shortcuts before the experience receives them. Use the visible Quick Search button if a host shortcut is intercepted.
 
 [Release](Release_V15.md) · [Motion](WindowMotion_V15.md) · [Profile](Profile.md) · [Shortcut](SearchShortcut_V15.md) · [Performance](Performance_V15.md)
 

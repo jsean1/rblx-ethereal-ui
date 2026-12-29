@@ -1,6 +1,6 @@
 # Ethereal Dark only — V2
 
-The Claude Plus preset and top theme toggle have been removed, as requested. One fixed palette is used across controls, cards, hover surfaces, charts, overlays and dashboard screens. No mixed theme states can be requested.
+The Claude Plus preset and top theme toggle have been removed. One fixed palette is used across controls, cards, hover surfaces, charts, overlays and dashboard screens. No mixed theme states can be requested.
 
 | Role | sRGB |
 |---|---|

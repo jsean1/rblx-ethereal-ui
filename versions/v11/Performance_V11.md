@@ -34,7 +34,7 @@ Popup median is higher but p95 lower, chart synchronous dispatch median lower bu
 
 ## Targeted V11 chart fidelity cost and pointer efficiency
 
-Separate chart-owner structural benchmark `tests/bench_chart_v11.py` and `Charts.md`: seven paired runs per fixture, identical 410×180 plot dimensions, 10,000 pointer moves per run (70,000 per chart/revision). These are separate component-only timings, not full-window or actual rendering.
+Separate chart structural benchmark `tests/bench_chart_v11.py` and `Charts.md`: seven paired runs per fixture, identical 410×180 plot dimensions, 10,000 pointer moves per run (70,000 per chart/revision). These are separate component-only timings, not full-window or actual rendering.
 
 | Chart | GUI creations V10→V11 | Mount ms V10→V11 | Pointer μs/update V10→V11 |
 |---|---:|---:|---:|

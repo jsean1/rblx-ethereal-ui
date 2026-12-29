@@ -65,7 +65,7 @@ end})
 
 ## Visual and functional scope
 
-V3 preserves the original dark palette and V2 curve renderer. It uses the official Inter FontFace, smaller controls, reserved status/revenue columns, shared table/header geometry, right-aligned numeric values, common content gutters and a floating restore icon. Hover uses color rather than changing text widths. See Design_V3.md for the specific reviewed sources and the new acceptance tests. V2 previously passed actual Studio QA5; V3 has passed the integrated structural suite and awaits the user's Studio review. Old V2 performance measurements are not V3 measurements.
+V3 preserves the original dark palette and V2 curve renderer. It uses the official Inter FontFace, smaller controls, reserved status/revenue columns, shared table/header geometry, right-aligned numeric values, common content gutters and a floating restore icon. Hover uses color rather than changing text widths. See Design_V3.md for the specific reviewed sources and the new acceptance tests. V2 previously passed actual Studio QA5; V3 has passed the integrated structural suite and awaits native Studio validation. Old V2 performance measurements are not V3 measurements.
 
 Roblox and React use different renderers and fonts. V3 is a native visual adaptation, not an assertion of pixel-perfect or every browser-specific prop. No standalone browser file picker, arbitrary uploads, OS clipboard writes, real authentication, financial backend, AI backend or external services are implemented. The full component catalog and adaptation limitations are in QA and the individual API docs. The geometry preview renderer reconstructs native Roblox layout records with substitute fonts, not actual Roblox pixels.
 

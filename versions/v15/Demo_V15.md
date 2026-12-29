@@ -1,6 +1,6 @@
 # V15 showcase: per-action motion and avatar actions
 
-V15 preserves the approved Ethereal Dark defaults, native window transitions,
+V15 preserves the Ethereal Dark defaults, native window transitions,
 all six detachable sections, palette and keybind controls, chart/gallery
 behavior and the V13 full-viewport modal family.
 

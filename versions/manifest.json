@@ -1,5 +1,5 @@
 {
-  "status": "V1–V15 exact numbered release snapshots; original V3/V4/V6 variants also recovered",
+  "status": "V1–V15 exact numbered source snapshots; original V3/V4/V6 variants also recovered; accompanying technical documentation editorially standardized",
   "missing_versions": [],
   "pending_versions": [],
   "releases": [
@@ -1242,9 +1242,9 @@
         "lazy_objects": 231,
         "content_objects": 246,
         "headless_matched_mounts": 680,
-        "verification_boundary": "Native engine/programmatic QA, not hardware input or exact screenshot parity. User reported satisfaction after Studio setting change; physical Ctrl+K/F4 not independently confirmed."
+        "verification_boundary": "Native engine/programmatic QA, not hardware input or exact screenshot parity. Physical Ctrl+K/F4 delivery was not independently verified."
       }
     }
   ],
-  "scope": "Standalone ModuleScript and demonstration LocalScript snapshots with their historical documentation. V9–V15 additionally includes modular source, portable build and test scripts. Excludes bulky Studio places, ZIP duplicates, screenshots, proof logs, and historical test-only files. Variant sources are extracted exactly from named historical places. Source records describe project provenance only."
+  "scope": "Standalone ModuleScript and demonstration LocalScript snapshots with technical documentation for each release. Historical documentation has received editorial depersonalization; all numbered release code, module/demo SHA-256 values, test sources and build scripts are byte-identical to their archived release copies. V9–V15 additionally includes modular source, portable build and test scripts. Excludes bulky Studio places, ZIP duplicates, screenshots, proof logs, and historical test-only files. Variant sources are extracted exactly from named historical places. Source records describe project provenance only."
 }
