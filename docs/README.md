@@ -8,6 +8,7 @@
 
 | Guide | Purpose |
 |---|---|
+| [Visual showcase](Showcase.md) | Illustrated component layouts and icon previews |
 | [Getting started](GettingStarted.md) | Set up the ModuleScript and a matching showcase, then build an interface |
 | [Architecture](Architecture.md) | Understand source modules, lifecycle, state, lazy mounting and tests |
 | [Native icon gallery](Icons.md) | Visual reference for all 35 native icon keys, customization and aliases |
