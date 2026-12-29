@@ -1,5 +1,7 @@
 # Development and contribution guide
 
+**Readable source variant:** [V15 formatted source](../versions/v15/readable/) retains the V15 API and original source archive, with pinned formatting and separate verification evidence.
+
 [Getting started](GettingStarted.md) · [Architecture](Architecture.md) · [V15 source](../versions/v15/) · [V15 QA](../versions/v15/QA.md) · [Measured performance](../versions/v15/Performance_V15.md)
 
 The repository keeps each released revision in its own `versions/vN/` directory. The following commands use V15 (`UI.Version = "15.0.0"`). Work in one revision at a time; do not mix its bundled module, demo or tests with another revision.

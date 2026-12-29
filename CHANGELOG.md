@@ -4,6 +4,10 @@
 
 Each version links to a self-contained historical snapshot; sources and API docs belong to that version. This is an archive changelog, not a claim of published package-manager or GitHub Release tags.
 
+## V15 readable source variant — format-only
+
+StyLua 2.7.0 formatted modular and standalone sources, including the demo, benchmark and QA. The original V15 release is unchanged. Thirty-three normalized compiler comparisons and 18 structural runners passed; native QA not rerun for the formatting-only variant. [Readable sources](versions/v15/readable/).
+
 ## [V15](versions/v15/) — verified (scoped)
 
 Six independent native motion configurations, actual native profile actions and configurable Studio shortcut fallback. Native QA: 137 factories, zero extended/runtime failures; matched 680 structural mounts. [Release notes](versions/v15/Release_V15.md).

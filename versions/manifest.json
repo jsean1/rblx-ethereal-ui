@@ -1246,5 +1246,30 @@
       }
     }
   ],
-  "scope": "Standalone ModuleScript and demonstration LocalScript snapshots with technical documentation for each release. Historical documentation has received editorial depersonalization; all numbered release code, module/demo SHA-256 values, test sources and build scripts are byte-identical to their archived release copies. V9–V15 additionally includes modular source, portable build and test scripts. Excludes bulky Studio places, ZIP duplicates, screenshots, proof logs, and historical test-only files. Variant sources are extracted exactly from named historical places. Source records describe project provenance only."
+  "scope": "Standalone ModuleScript and demonstration LocalScript snapshots with technical documentation for each release. Historical documentation has received editorial depersonalization; all numbered release code, module/demo SHA-256 values, test sources and build scripts are byte-identical to their archived release copies. V9–V15 additionally includes modular source, portable build and test scripts. Excludes bulky Studio places, ZIP duplicates, screenshots, proof logs, and historical test-only files. Variant sources are extracted exactly from named historical places. Source records describe project provenance only.",
+  "readable_variants": [
+    {
+      "version": "15.0.0",
+      "variant": "readable format-only",
+      "directory": "versions/v15/readable",
+      "formatter": "StyLua 2.7.0",
+      "module": {
+        "file": "versions/v15/readable/EtherealUI.luau",
+        "bytes": 746564,
+        "sha256": "c447e0923ac636805f619f4d80781e09c783802a27d41a2ae68c55e41064fcd5"
+      },
+      "demo": {
+        "file": "versions/v15/readable/Demo.client.luau",
+        "bytes": 142986,
+        "sha256": "7ba475b296df975ac749a34adeda432fd05d59596f1f071df9a7638443bc9fed"
+      },
+      "original_module_sha256": "0cc75ec3398cb03b77a465f6c542b71633ee836f2a4e969668b6e3c25757f453",
+      "original_demo_sha256": "970faac5db20e49a90efbe17c27ef3c97472645600d64719cc5573f0b4a31434",
+      "showcase_sha256": "483fa3e966d2c8aec0921ca687883c9297990893247154536709d8a45867246c",
+      "native_qa_place_sha256": "a7d8af135c05178024d001c4949a4b555d67f951f501c737b8266efa572a63b7",
+      "compiler_comparisons": 33,
+      "structural_runners": 18,
+      "native_qa": "Not rerun for formatting-only variant"
+    }
+  ]
 }

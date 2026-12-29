@@ -38,3 +38,7 @@ V12 QA2 and V13 scoped native QA: FULL PASS on exact production source digests, 
 V14 scoped native QA: FULL PASS on exact module, 137 factories, zero extended/runtime failures. Physical Ctrl+K failed in Studio despite synthetic checks; use visible search button. See [V14 QA](v14/QA.md) and [V14 performance](v14/Performance_V14.md).
 
 V15 scoped native QA: FULL PASS on exact module, 137 factories, zero extended/runtime failures. Physical Ctrl+K/F4 delivery was not independently verified. See [V15 QA](v15/QA.md) and [V15 performance](v15/Performance_V15.md).
+
+## Readable V15 representation
+
+[Readable V15](v15/readable/) is a separate format-only derivative. Original releases remain byte-identical; the variant has its own checksums and verification evidence. 33 normalized instruction/constant comparisons at O0/O1/O2 and 18 structural runners passed; the pinned reproducible build and exact XML embedding passed. Native QA was not rerun for the formatting-only variant.

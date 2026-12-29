@@ -1,0 +1,145 @@
+[
+  {
+    "file": "Benchmark.client.luau",
+    "before_lines": 90,
+    "after_lines": 158,
+    "before_over110": 6,
+    "after_over110": 1,
+    "after_sha256": "83290a50f3e1c1ebc2b6fa6188b3be0b4358cdd6555c08aaf9b114732355d7c7",
+    "disassembly": {
+      "-O0": "53c2487f637ed6a11852ec01b88fe3ff7c327d36b5e7190e0f9e2a72eadcae2f",
+      "-O1": "29b3633abc769148c866f6ec3fe88dddc359f49de7e8ce4f459b899799af263f",
+      "-O2": "d05049c2c995beb08a1242cc976f7a1aa56812abc68c3e013bab1e494ea5b992"
+    }
+  },
+  {
+    "file": "Blocks.luau",
+    "before_lines": 1148,
+    "after_lines": 3773,
+    "before_over110": 321,
+    "after_over110": 3,
+    "after_sha256": "c0984ea372800b40df721e9b76eace4db74d10514a2d1e86fb952c9dff451146",
+    "disassembly": {
+      "-O0": "6aec8cb07c79bfb12bbf50e5c89fe75c5e75de3c4415662660e61443101adfd4",
+      "-O1": "32af85b5554d012d89ad82a3c174dfd99b8c86d7d12f60e7f5f902d2bd834220",
+      "-O2": "1f887a1bce1513854afad7f94f3fbc524e2c0a4ecc5f45e577e6f37c0f9dcbba"
+    }
+  },
+  {
+    "file": "Charts.luau",
+    "before_lines": 1161,
+    "after_lines": 2729,
+    "before_over110": 157,
+    "after_over110": 0,
+    "after_sha256": "13d0e0f66fa0411d6f9cf948928ee59c4e2362b9d87fafbad2b4bd69164397fb",
+    "disassembly": {
+      "-O0": "749399374d12103420ddd72f95a2a4fe3314acf468e1648886141fe3b0659297",
+      "-O1": "df31d51db72e6f2c72db186d3fb9bef23062e336abea0daeebea4cd54e4e94fa",
+      "-O2": "1b48e35bdfc6b03c379ab27c9fd2e6b52497c20c1375985cbd0abe35079816b6"
+    }
+  },
+  {
+    "file": "Controls.luau",
+    "before_lines": 1319,
+    "after_lines": 3152,
+    "before_over110": 161,
+    "after_over110": 2,
+    "after_sha256": "3eaed87ef96ddcc0d3b2e275f3c2710f8f933f666ee7c3247eec9ff210f1f32b",
+    "disassembly": {
+      "-O0": "b32c2196f48593423ba4432d508a7760b529a9b6f0b559e5ea6c165d160af960",
+      "-O1": "d023a1c14eef8861578dac05684c645a0f009a1ca3c43ef0bb561b499290385d",
+      "-O2": "ee76a0cfa3fc706bfdfd10c7da7ada3eac445037787d011f5639f9242fa892c6"
+    }
+  },
+  {
+    "file": "Core.luau",
+    "before_lines": 2235,
+    "after_lines": 4950,
+    "before_over110": 261,
+    "after_over110": 1,
+    "after_sha256": "7eb47e22323b01c36893f2509b19ee7be86bba4caa5b28b5f156bf69b25713ce",
+    "disassembly": {
+      "-O0": "9ac112adc92c414472691b6cc2618edcac5ee4d9d9127f4bdf61f9943e0fbf54",
+      "-O1": "ea2e0728b55d84e3c8c4d76b464d23303abfb672d5f69e9bbae478194ce9a1e9",
+      "-O2": "b086427f73d8011e99c587713868a0eca75d25cde21e97bac1871e07a08601ec"
+    }
+  },
+  {
+    "file": "Demo.client.luau",
+    "before_lines": 1134,
+    "after_lines": 3646,
+    "before_over110": 288,
+    "after_over110": 21,
+    "after_sha256": "7ba475b296df975ac749a34adeda432fd05d59596f1f071df9a7638443bc9fed",
+    "disassembly": {
+      "-O0": "c03e0ab56d586c1e6d3811a493f481d12ac4ee8f1eb564b5cab9cdb8667e5703",
+      "-O1": "479919b52e6307b8aa4d77c1da5dfc42d998b5a7c92eac4ecd6a9805b2280c87",
+      "-O2": "ec871215cf99a689983be97784e47aa208cdec643d2b334936d85e194e966c09"
+    }
+  },
+  {
+    "file": "Display.luau",
+    "before_lines": 608,
+    "after_lines": 1878,
+    "before_over110": 133,
+    "after_over110": 2,
+    "after_sha256": "338eacd19444a948956cd01914a934546c5d0f4a66e8e0623e43e30416d6659f",
+    "disassembly": {
+      "-O0": "20aed414d9185a9e3547a6641df8a75ed40f7297514de3dd0ca9189c63f688e6",
+      "-O1": "024bcce0ad43b497279415a238341de0dbe5c3eaa2a6ebc009dcf18bbd8aff7b",
+      "-O2": "1e56512b56b07ebc96bcdf8c216330e6a9c5b95536b004e4dd3a68f6d23d6e88"
+    }
+  },
+  {
+    "file": "EtherealUI.luau",
+    "before_lines": 7543,
+    "after_lines": 19088,
+    "before_over110": 1145,
+    "after_over110": 7,
+    "after_sha256": "c447e0923ac636805f619f4d80781e09c783802a27d41a2ae68c55e41064fcd5",
+    "disassembly": {
+      "-O0": "120910388da168d66c523def5bdc3ba1e4ea3b2d596e45155f5841832943862b",
+      "-O1": "69a247b2af1b08081bf16941ef7b4bacf831555d798993f18dc977b3e0069bf8",
+      "-O2": "2a95edb18b4b453045a3f498efb2304cff751c95e05bf17198eecd8d3968f095"
+    }
+  },
+  {
+    "file": "Overlays.luau",
+    "before_lines": 1015,
+    "after_lines": 2286,
+    "before_over110": 112,
+    "after_over110": 2,
+    "after_sha256": "27cce631f4c85e4fdac643e55a89a03c5af5a03e31527c2199988fc7d38beaa1",
+    "disassembly": {
+      "-O0": "d1e54e9743a83248f47f23b98846c93009b210df531054a0e135ee112a595869",
+      "-O1": "e307d081a9343b8ce20db9c97b0faf569ddb7cad65a6e08eb8090d0bf43f2555",
+      "-O2": "4ef041292f4e0e7fe7b9484b1577ead73f9cadc02024e6b5b147707c29191c6e"
+    }
+  },
+  {
+    "file": "ShortcutProbe.client.luau",
+    "before_lines": 25,
+    "after_lines": 39,
+    "before_over110": 2,
+    "after_over110": 0,
+    "after_sha256": "8629145072841c1665dd90780e09554ac03b7533e08265cdd0df368a23395aee",
+    "disassembly": {
+      "-O0": "1fba6db6da9fb6e1dd6eb3aff4fb32c5761280a5fb3a3c0ba45a5dd9e1bcd117",
+      "-O1": "73ff735ef43b9d88d9e1a351db64adc437dca6326edcf9ae817526ff28e7c74b",
+      "-O2": "3344aa2a6ff356fddddef1a79298aaf5092e5e13b73e9ae96f32c5ff6e8cece4"
+    }
+  },
+  {
+    "file": "StudioQA.client.luau",
+    "before_lines": 2139,
+    "after_lines": 6660,
+    "before_over110": 631,
+    "after_over110": 12,
+    "after_sha256": "a59ab9fd415ab7c0d92c76028417dd49fda766fd0f7a2bff3a1a5a1301674b9d",
+    "disassembly": {
+      "-O0": "11822875a0d662a14f0cd0e824133c38b542e69505fb5738edd8760bc35c948b",
+      "-O1": "4d8ceba163e907a858fd8394e1dac60ee9b0930d5aced1bc5a3ef57860563fb5",
+      "-O2": "67f6017fc71ef7d902c48b52d80c2a5e8cf9156e9db3c82021cea7b89497d6d3"
+    }
+  }
+]

@@ -1,0 +1,17 @@
+{
+  "name": "EtherealShowcase",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "EtherealUI": {"$path": "EtherealUI.luau"}
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Showcase": {"$path": "Demo.client.luau"}
+      }
+    }
+  }
+}

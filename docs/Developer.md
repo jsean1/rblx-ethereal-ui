@@ -1,5 +1,7 @@
 # Developer guide
 
+**Readable source variant:** [V15 formatted source](../versions/v15/readable/) retains the V15 API and original source archive, with pinned formatting and separate verification evidence.
+
 **Ethereal Studio UI 15.0.0** · Native Roblox client GUI · Luau
 
 This guide describes the API shipped in [V15](../versions/v15/), not the upstream React API. The standalone module is `versions/v15/EtherealUI.luau`; it exports `UI.Version` and needs no third-party package or HTTP loader.

@@ -1,5 +1,7 @@
 # Documentation
 
+**Readable source variant:** [V15 formatted source](../versions/v15/readable/) retains the V15 API and original source archive, with pinned formatting and separate verification evidence.
+
 [Home](../README.md) · [Changelog](../CHANGELOG.md) · [Release source integrity](../versions/MANIFEST.md)
 
 **Latest verified release: [V15](../versions/v15/)**. 
