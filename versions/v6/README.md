@@ -1,0 +1,83 @@
+# Ethereal Studio UI — V6, dark-only
+
+This is a substantially revised, native Roblox Studio UI library inspired by [Ethereal UI](https://ethereal-ui.js.org/), with compact game-overlay behavior informed by the public [Linoria](https://github.com/violin-suzutsuki/LinoriaLib) layout patterns (tabs, group boxes, scrolling). No Linoria runtime code, exploit-specific APIs, script injection or game-specific automation is used.
+
+## Run the showcase
+
+**Open `Ethereal_Showcase_V6.rbxlx` in Roblox Studio and press F5 / Play.** This is a separate, minimal place rather than a modification of your existing projects. The UI is a LocalScript and appears in Play mode, not in edit mode.
+
+- **Move:** drag the title strip containing the logo/name on the top left.
+- **Resize:** drag any of the four invisible 20 × 20px corner hit areas; the opposite corner stays anchored. No persistent diagonal grip is drawn.
+- **Maximize:** click the top-right outlined square to fill the safe viewport (8px inset on every edge); click the overlapping-square icon to restore the prior normal position and size. Resizing and title-strip dragging are disabled while maximized. A smaller viewport constrains restored geometry to the visible area.
+- **Minimize:** top-right minus button hides the window and displays a draggable 48px Ethereal restore icon. Click/tap to restore the original window position, tab and scroll position. Dragging the icon does not restore it. Minimize/restore also preserves maximized mode. The Controls tab allows a Roblox-hosted launcher picture to replace the default native mark. Close hides the window.
+- **Sidebar:** click the chevron to collapse/expand, or choose a tab.
+- **Search:** click Quick search or press Ctrl+K to select a page.
+- **Profile:** the upper-right avatar uses the LocalPlayer headshot via the official Players API when available; a monogram appears until it loads or for unavailable test accounts. Green dot denotes the current session, not a cross-game presence service. Click the avatar to view the session menu.
+- **Controls:** open Select, Dropdown and searchable Combobox, exercise switches/sliders, hover button variants, and configure or reset the launcher picture using a Roblox image asset ID.
+- **Overview/Charts:** select timeframes, inspect values, and choose a chart from the selector. Only the selected preview mounts; Funnel remains in the API but is hidden from the showcase. The gauge uses a contained full dial and arrow, and the Usage treemap is inspired by the OpenCode public model-data grid.
+- **Component explorer:** search the constructor names and equivalent aliases (except the intentionally hidden FunnelChart), and inspect representative local examples. The archived FunnelChart constructor still works through the API.
+- **Benchmark:** open the separate `Ethereal_V6_Paired_Benchmark.rbxlx` and press Play, then read client Output. See Performance_V6.md for the paired test methodology and headless evidence.
+
+The ZIP contains all source modules, documentation and reproducible tests. Existing V1 files are not required.
+
+## Install into your own game
+
+Insert a ModuleScript named **EtherealUI** in ReplicatedStorage and paste the standalone `EtherealUI.luau`. Add a LocalScript in StarterPlayerScripts (example in Demo.client.luau). No third-party dependencies or external scripts are used.
+
+```luau
+local UI = require(game:GetService("ReplicatedStorage"):WaitForChild("EtherealUI"))
+local ui = UI.new({ Theme = "Dark", Name = "MyDashboard" })
+local window = ui:CreateWindow({Title="Workspace", Draggable=true, Resizable=true})
+
+window:AddTab({Title="Settings", IconName="controls", Build=function(tab)
+  ui:Switch(tab.Content,{
+    Title="Notifications", Description="Enable local alerts", Value=true,
+    OnChanged=function(v) print(v) end
+  })
+  ui:Select(tab.Content,{
+    TriggerText="Choose layout", Options={"Compact","Comfortable","Spacious"},
+    OnChanged=function(v) print(v) end,
+  })
+  ui:Dropdown(tab.Content,{
+    TriggerText="More actions", Options={"Edit","Duplicate","Archive"},
+    OnSelect=function(v) print(v) end,
+  })
+end})
+```
+
+## API
+
+- `UI.new({Parent?,Theme?,UseInter?,Name?,DisplayOrder?,IgnoreGuiInset?,ReducedMotion?})`. Dark only; Parent defaults to LocalPlayer.PlayerGui.
+- `ui:CreateWindow({Title?,Subtitle?,SubtitlePrefix?,Position?,Size?,MinSize?,MaxSize?,RestoreImage?,SidebarWidth?,Lazy?,PrebuildContainers?,Workspace?,Draggable?,Resizable?,AvatarImage?,LoadAvatar?,DestroyOnClose?,OnClose?})`.
+- `window:AddTab({Title,Icon?,IconName?,Name?,Build?,Lazy?})`: registers a lazy scrollable tab. First selection runs the builder once; subsequent selections keep state. Content/Root access materializes the tab container if needed.
+- `window:MoveTo(x,y)` (viewport-relative center pixels, edge clamped), `window:GetPosition()`, `window:SetSidebarCollapsed(bool)`, `window:SetMinimized(bool)`, `window:SetMaximized(bool)`, `window:SetVisible(bool)`, `window:SelectTab(indexOrTitleOrTab)`, `window:Destroy()`.
+- `window.Maximized` and `window.Minimized` report current modes; `window.MaximizeButton` is the native maximize/restore control. `window.ResizeHandles.TopLeft`, `TopRight`, `BottomLeft`, and `BottomRight` expose transparent corner buttons; `window.ResizeHandle` is the compatibility alias for BottomRight.
+- `MinSize` / `MaxSize` are Vector2 values for normal resizing (default minimum 480 × 340, maximum constrained by available viewport unless explicitly supplied). Maximize deliberately bypasses the normal size ceiling to fill the safe canvas; restores the prior normal geometry when possible, clamped if the viewport has shrunk.
+- `RestoreImage` sets the initial launcher artwork; `window:SetRestoreImage(value)` accepts a positive integer or Roblox content URI. Nil/empty returns to the default native mark; rejected inputs return `false, message` without replacing the previous valid image. The actual artwork is rendered by a native ImageButton without recoloring or a hover tooltip. Asset accessibility/loading remains subject to Roblox permissions, so URI configuration does not prove the image fetched successfully.
+- `ui:Name(parent, options)` or `ui:Create("Name", parent, options)`. All factories return Root and Destroy; component docs list additional methods.
+- `ui:GetComponents()`, `ui:GetMetrics()`, `ui:SetReducedMotion(bool)`, `ui:SetVisible(bool)`, `ui:Destroy()`.
+- `ui:GetThemeName()` returns Ethereal Dark. `GetTheme()` returns Dark; compatibility SetTheme/ToggleTheme cannot switch to light. No second palette exists in V6.
+
+## Component reference
+
+- [Controls.md](Controls.md) — buttons, inputs, sliders, switches, filters, color picker.
+- [Display.md](Display.md) — cards, tabs, tables, accordion, progress, timeline and presentation.
+- [Overlays.md](Overlays.md) — dialogs, menus, command palette, calendar, ranges, notifications.
+- [Charts.md](Charts.md) — twelve native chart types.
+- [Blocks.md](Blocks.md) — dashboards and six templates, with caller-supplied model data.
+- [Demo_V6.md](Demo_V6.md) — showcase layout, four-corner/maximize behavior and launcher configuration.
+- [QA.md](QA.md) — catalog coverage, measured headless and actual final Roblox Studio engine evidence, benchmark reproduction.
+
+## Visual and functional scope
+
+V6 retains the earlier Inter font fix, lazy chart selector, illustrated local workflow, and corrected accounts table. It follows the revised dark dashboard typography and layout with 20px page gutters, compact metric cards, proportional chart and activity columns, and consistent rounded surfaces. All four invisible corners support resizing; the new maximize action fills the safe viewport and restores normal geometry. A local settings control allows custom Roblox-hosted launcher artwork. V4/V5 workflow and chart behaviors stay available. See Demo_V4.md, Demo_V5.md, Demo_V6.md, Premium_V6.md, Charts.md, Blocks.md and Performance_V6.md. The paired headless benchmark documents measured targeted workload results, not a universal speedup. Native Studio verification is tracked in the QA evidence.
+
+Roblox and React use different renderers and fonts. V6 is a native visual adaptation, not an assertion of pixel-perfect or every browser-specific prop. No standalone browser file picker, arbitrary uploads, OS clipboard writes, real authentication, financial backend, AI backend or external services are implemented. The full component catalog and adaptation limitations are in QA and the individual API docs. The geometry preview renderer reconstructs native Roblox layout records with substitute fonts, not actual Roblox pixels.
+
+The source is event-driven. Only visible tab content is initially built; popup content mounts on open, chart redraws coalesce on size/data changes, animations use short native tweens, and input drag connections are scoped to gestures. Native hover/focus checks never poll. Chart smoothing intentionally draws more capped geometry than V1 for visual quality, with the cost quantified separately.
+
+## Credits & verified Roblox APIs
+
+- [Ethereal UI source](https://github.com/EtherealHQ/Ethereal-UI), Saeful Rohman, MIT.
+- [GuiObject input](https://create.roblox.com/docs/reference/engine/classes/GuiObject), [UserInputService](https://create.roblox.com/docs/reference/engine/classes/UserInputService), [GuiButton.Activated](https://create.roblox.com/docs/reference/engine/classes/GuiButton#Activated), [TweenService](https://create.roblox.com/docs/reference/engine/classes/TweenService), [UISizeConstraint and size modifiers](https://create.roblox.com/docs/ui/size-modifiers), [Players:GetUserThumbnailAsync](https://create.roblox.com/docs/reference/engine/classes/Players#GetUserThumbnailAsync), and [GuiBase2d absolute geometry](https://create.roblox.com/docs/reference/engine/classes/GuiBase2d#AbsolutePosition).
+- [UIDragDetector](https://create.roblox.com/docs/reference/engine/classes/UIDragDetector) informed native drag behavior; V6 uses event-based title-strip and four-corner capture and explicit viewport clamping to support mouse and touch without real-game input automation.

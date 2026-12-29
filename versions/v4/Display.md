@@ -1,0 +1,80 @@
+# Display, navigation, and containers
+
+All constructors accept a Luau options table. All handles expose `Root` (a Roblox GuiObject) and `:Destroy()`. Parent a new widget to an exposed `Body` to nest it. Public labels are plain text, not rich text. Navigation indices are one-based. Example option records:
+
+```luau
+local cardOptions = {Title = "Inventory", Description = "Locally displayed items"}
+local tabsOptions = {
+    Items = {
+        {Label = "Overview", Content = "Your items at a glance."},
+        {Label = "Details", Content = function(parent)
+            local label = Instance.new("TextLabel")
+            label.Size = UDim2.new(1, 0, 0, 32)
+            label.Text = "Mounted on first visit."
+            label.Parent = parent
+        end},
+    },
+    DefaultIndex = 1,
+    OnChange = function(index, item) print(index, item.Label) end,
+}
+```
+
+| Constructor | Options | Handle / behavior |
+|---|---|---|
+| Alert | Title, Description or Text, Variant (info/success/warning/danger/error), Dismissible, OnDismiss | Themed heading and dismissible inline message. |
+| Announcement | Alert options plus Action (button label), OnAction | Inline notice with a call to action. |
+| Avatar | Name, Initials/Fallback, Image (Roblox asset URI), Size (16–160 or xs/sm/default/lg/xl), Tint (neutral/blue/emerald/amber), Status (none/online/busy/away/offline), Items (avatar option records), Max (group limit) | Circular image or initials, status marker, grouped overlapping avatars with overflow count. SetStatus(status) for a single avatar. Roblox has no photo URLs or automatic remote avatar fetch here. |
+| Badge / Kbd | Text or Label, Variant (default/secondary/blue/primary/emerald/amber/rose/muted), Dot, Inline | SetText(text), SetVariant(variant); compact status pill or keycap. |
+| Breadcrumb | Items (strings or label records), OnChange(index,item) | Selectable path segments. |
+| Chip | Text or Label, Active, OnChange(active), OnClick(active), OnRemove | SetText(text), SetActive(boolean), GetActive(), SetVariant(variant); separate removal target. |
+| Card | Title, Description, Content, Eyebrow/Kicker, Icon, Padding, Separated, Footer, Action, OnAction | Layered Header and Body, optional Footer, separated with subtle rules. Content accepts string, GuiObject, or function(parent). An existing GuiObject passed here moves under Body. |
+| Spinner | Animate (false by default) | Start(), Stop(); one native tween only while running; Stop when hidden. |
+| CopyButton | Text, Label, OnSelect(text) | SetText(text), Field. Selects text in a native TextBox; user presses Ctrl/Cmd+C or uses platform copy. This is not a programmatic clipboard write. |
+| AspectRatio | Ratio (default 16/9), Content | Body, SetRatio(number); native aspect constraint. Provide a sized parent. |
+| Collapsible | Title/Label, Open, Content, OnChange(open) | Body, SetOpen(boolean), IsOpen(). Content created once, on first expansion. Chevron has a short reduced-motion-aware tween; body visibility changes immediately rather than clipping interactive content. |
+| Accordion | Items (Title, Content/Description), DefaultIndex, Multiple, OnChange(index,open) | Sections array of Collapsible handles. Closing a sibling also emits its change. |
+| Carousel | Items, DefaultIndex, Loop, Dots (default true), OnChange(index,item) | SetPage(index), GetPage(), Previous(), Next(), Body. Manual navigation and clickable indicators for 1–20 items; no autoplay or swipe gestures. |
+| Divider | Thickness | Single themed rule. |
+| Pagination | Pages, Page, Loop, OnChange(index) | SetPage(index), GetPage(). For page numbers without content. |
+| Progress | Value, Max (default 100), Circular | SetValue(value). Circular uses 24 segments and numeric percent; linear uses a single fill. |
+| Skeleton | Lines, LineHeight | SetLoading(boolean). Static placeholders, no permanent shimmer loop. |
+| Table | Columns (labels or {Key,Label,Tone,Align,Weight,Format}), Rows (arrays or keyed records), RowHeight, MaxHeight, Sortable, Striped, Caption, ShowCount, Query, EmptyText, OnSort(index,ascending) | SetRows(rows), GetRows(), SortBy(index,ascending,silent), SetQuery(text), GetQuery(), VisibleCount, Header, Body. Distinct header, alternating body rows, optional constrained vertical scrolling, stable sortable rows, formatted case-insensitive filtering and count caption. Paginate large datasets before rendering. |
+| Tabs / Stepper | Items, DefaultIndex, Variant (segmented/underline/pill), Linear (Stepper click restriction), OnChange(index,item) | Select(index), SetPage(index), GetPage(), Previous(), Next(), Body. Each item can be Disabled and Content mounts on first selection. Stepper marks earlier steps complete. |
+| Tooltip | Label, Text, Delay (0.25s), Width (220), Side (top/bottom/left/right), Inline | SetOpen(boolean), IsOpen(), SetText(text), Trigger, Hint; delayed hover/gamepad hint, activation toggles immediately; floating overlay flips at edges, constrains coordinates to canvas, repositions on resize, closes if ancestor is hidden, detached or scrolled out of view. Inline mode also available. |
+| Timeline | Items (Title/Label, Description/Content, Time, Variant) | Ordered vertical sequence with themed status markers and connecting rules; Events contains row frames. |
+| EmptyState | Title, Description, Action (button label), OnAction | Centered empty-state panel with optional action. |
+| DescriptionList | Items ({Term,Value}, {Label,Value}, or two-element arrays), Inline, Divided | Term/value pairs accommodate wrapping, optional right-aligned inline values and separators. False/zero display as values. |
+
+**Lifecycle and performance.** Content renderer functions run synchronously only when first needed and should not yield. Tabs revisit the same panel rather than rebuilding it, retaining state until Destroy. Table updates replace the old rows; do not call SetRows every frame. The default controls perform no per-frame polling. Avatar images are the caller's assets; latency depends on Roblox asset delivery. Unicode glyph coverage, focus, clipboard shortcuts, and text wrapping should be checked on target devices.
+
+Reference feature notes: [Avatar](https://ethereal-ui.js.org/components/avatar), [Badge](https://ethereal-ui.js.org/components/badge), [Chip](https://ethereal-ui.js.org/components/chip), [Tabs](https://ethereal-ui.js.org/components/tabs). Native Roblox color tokens and status dots approximate the web styles; variant behavior is not a literal React/CSS or ARIA implementation.
+
+## V2 dark visual treatment and Studio acceptance checks
+
+The V2 display system uses distinct elevated headers, restrained border rings, semantic low-opacity badge colors, compact labels, stronger title/body hierarchy, horizontal breadcrumbs, alternating table rows and overflow scrolling. It uses the core's semantic dark palette, avoiding fixed white backgrounds. See Roblox's native [UI styling](https://create.roblox.com/docs/ui) and [ScrollingFrame](https://create.roblox.com/docs/reference/engine/classes/ScrollingFrame), Ethereal's catalog, and Linoria's public [readme](https://github.com/violin-suzutsuki/LinoriaLib) for the general groupbox/scrolling interaction patterns. No implementation from the latter was imported.
+
+Native Studio verification (manual, not claimed executed):
+1. Mount a Card with Eyebrow, Title, Description, Content and Footer. Verify clear header rule, 12 px content inset and no clipping at narrow width.
+2. Put three Inline badges (emerald, amber, rose) under a horizontal list. Verify distinct tinted pills and dot markers.
+3. Make a sortable table with Columns={{Key="Name",Label="Name"},{Key="Score",Label="Score",Align="right"}}, Rows={{Name="B",Score=10},{Name="A",Score=2}}, MaxHeight=80. Click Score twice. Assert table:GetRows()[1].Score == 2 ascending and == 10 descending, and verify scrolling reveals remaining rows without moving the header.
+4. Make 6 tabs of long labels; ensure horizontal scroll reaches the final tab, and its content persists after selecting an earlier tab and returning. Set Scrollable=true to force scrolling with fewer than four tabs.
+5. Test collapsible and button focus with keyboard/gamepad as well as mouse. Check narrow mobile viewport, local no-network mounting, and destruction of native instances.
+
+Limitations: the table sorts the local visible dataset only and mixed cell types place numbers before text in ascending order; explicit columns are recommended. AutomaticSize and ScrollingFrame layout are engine-level features and must be visually checked in Studio. Exact web layout/pixel equivalence is not asserted.
+
+
+### Extended V2 notes
+
+Table column Weight is a positive relative share, clamped to 0.1–20; Align can be left/right/center; Format(value,row) may return display text (formatters should be deterministic and non-yielding). SetQuery matches displayed strings literally, case-insensitively. Sorting uses raw values, preserves relative order of ties, and keeps NaNs at the end; ascending places numeric values before text, descending reverses group order. SetRows never calls OnSort while preserving sort state. GetRows returns an array copy of sorted records (record tables themselves are not cloned). Header and body column widths are aligned with the dedicated scrollbar inset for MaxHeight. Use DataTable for server-style pagination, multi-select, column management and larger datasets.
+
+Tooltip visibility monitors ancestor state only while the floating overlay is open and removes those temporary listeners when closed/destroyed. It responds to visibility, resize, scrolling via position changes, and reparenting; no per-frame polling. Tooltips do not display arbitrary rich UI content, and they are not a literal Radix implementation. Native Studio should be used to verify final clipping, touch activation, and layout at unusual viewport sizes.
+
+Acceptance regression: compile Display.luau with Luau CLI; run tests/run_display.py against the rebuilt bundle. The structural test now covers stable equal-key sorting, mixed numeric/text sorting, formatted case-insensitive query, no callback on SetRows, dynamic column count, footer card structure, terminal timeline connector visibility, and tooltip close/reopen on a hidden ancestor. Structural tests do not emulate actual GUI layout or render output. QA2 Studio geometry reconstructions were inspected (not photographs or screenshots); final typography, scrolling, and native hover still warrant a fresh actual-engine check after rebundling.
+
+### V3 display density and layout
+
+- Cards use 12px padding and 8px body rhythm; headings have a medium weight for a flatter hierarchy.
+- Badge, chip, and Kbd shells use a compact 20px height and 11px typography; the row remains 24px. Use `Width=96` on a badge when state changes must not move adjacent content. That optional width truncates long values rather than overflowing the reserved cell. `Inline=true` still enables intrinsic row width.
+- Tables use 32px header/row heights by default (rows minimum 28px), 8px cell insets, and explicit cell layout order; a centered column's header and data align identically. Cell text truncates within its assigned share. Set `RowHeight` to customize vertical density and column `Weight` to preserve important columns.
+- Tabs and steppers default to horizontally scrollable navigation, so narrow windows or long labels do not squeeze every tab equally. Set `Scrollable=false` to opt into evenly divided tabs.
+- Structural tests cover state, stable sorting and cleanup, not actual rendered text sizing.

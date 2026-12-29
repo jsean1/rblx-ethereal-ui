@@ -1,0 +1,1017 @@
+-- QA-only appendix to the showcase LocalScript. Not inserted in production demo.
+-- Uses only public Roblox Studio/client APIs, no simulated input or external upload.
+if game:GetService("RunService"):IsStudio() then
+ task.spawn(function()
+  local RunService=game:GetService("RunService")
+  local HS=game:GetService("HttpService")
+  local function log(kind,data)
+   print("ETHEREAL_QA_"..kind.."|"..HS:JSONEncode(data))
+  end
+  local function frameWait()
+   for _=1,3 do RunService.Heartbeat:Wait() end
+  end
+  local function visible(obj)
+   local q=obj
+   while q and q~=ui.Root do
+    if q:IsA("GuiObject") and not q.Visible then return false end
+    q=q.Parent
+   end
+   return q==ui.Root and ui.Root.Enabled
+  end
+  local function pair(v) return {v.X,v.Y} end
+  local function color(v) return {math.round(v.R*255),math.round(v.G*255),math.round(v.B*255)} end
+  local function geometry(page)
+   local ids={};local count=0;local clipped={};local all=ui.Root:GetDescendants()
+   ids[ui.Root]=0
+   for i,obj in ipairs(all) do ids[obj]=i end
+   for _,obj in ipairs(all) do
+    if obj:IsA("GuiObject") and visible(obj) then
+     count+=1
+     local data={page=page,id=ids[obj],parent=ids[obj.Parent] or 0,class=obj.ClassName,name=obj.Name,pos=pair(obj.AbsolutePosition),size=pair(obj.AbsoluteSize),bg=color(obj.BackgroundColor3),alpha=obj.BackgroundTransparency,z=obj.ZIndex,rot=obj.Rotation,clip=obj.ClipsDescendants}
+     local corner=obj:FindFirstChildOfClass("UICorner")
+     if corner then data.radius=corner.CornerRadius.Offset+math.min(obj.AbsoluteSize.X,obj.AbsoluteSize.Y)*corner.CornerRadius.Scale end
+     local gradient=obj:FindFirstChildOfClass("UIGradient")
+     if gradient and gradient.Enabled then
+      local keys,alphaKeys={},{}
+      for _,k in ipairs(gradient.Color.Keypoints) do table.insert(keys,{k.Time,color(k.Value)}) end
+      for _,k in ipairs(gradient.Transparency.Keypoints) do table.insert(alphaKeys,{k.Time,k.Value,k.Envelope}) end
+      data.gradient={rotation=gradient.Rotation,offset=pair(gradient.Offset),color=keys,alpha=alphaKeys}
+     end
+     local stroke=obj:FindFirstChildOfClass("UIStroke")
+     if stroke and stroke.Enabled then data.stroke={color=color(stroke.Color),thickness=stroke.Thickness,alpha=stroke.Transparency} end
+     if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+      local txt=obj.Text
+      local profile=win.Root:FindFirstChild("Profile",true)
+      if profile and obj:IsDescendantOf(profile) then txt="Profile" end
+      data.text=txt;data.textSize=obj.TextSize;data.textColor=color(obj.TextColor3);data.textAlpha=obj.TextTransparency;data.align=obj.TextXAlignment.Name;data.vAlign=obj.TextYAlignment.Name;data.font=obj.Font.Name;data.fontFamily=obj.FontFace.Family;data.fontWeight=obj.FontFace.Weight.Name;data.wrap=obj.TextWrapped;data.bounds=pair(obj.TextBounds)
+      data.fits=obj.TextFits;data.truncate=obj.TextTruncate.Name
+      if txt~="" and not obj.TextFits and #clipped<25 then table.insert(clipped,{name=obj.Name,text=string.sub(txt,1,70),size=data.size,bounds=data.bounds,truncate=data.truncate,wrap=data.wrap}) end
+     end
+     log("GEOM",data)
+    end
+   end
+   log("LAYOUT",{page=page,objects=count,clipped=clipped,windowSize=pair(win.Root.AbsoluteSize),windowPosition=pair(win.Root.AbsolutePosition),viewport=pair(ui.canvas.AbsoluteSize)})
+  end
+  local runtimeIssues={}
+  local listener=game:GetService("LogService").MessageOut:Connect(function(message,kind)
+   if (kind==Enum.MessageType.MessageError or kind==Enum.MessageType.MessageWarning) and (string.find(message,"Ethereal",1,true) or string.find(message,"Demo.client",1,true)) and not string.find(message,"ETHEREAL_QA_",1,true) then
+    if #runtimeIssues<30 then table.insert(runtimeIssues,string.sub(message,1,500)) end
+   end
+  end)
+  local ok,why=xpcall(function()
+   frameWait();task.wait(.7);frameWait()
+   assert(ui.Root.Parent,"showcase not mounted")
+   assert(tostring(UI.Version):match("^9%."),"V9 QA loaded wrong library version "..tostring(UI.Version))
+   log("NATIVE_STARTUP",{mounted=true,version=UI.Version,marker="V9",engine="Roblox Studio",viewport=pair(ui.canvas.AbsoluteSize)})
+   local fontProbe=ui:text(ui.canvas,"Font probe",{Font=Enum.Font.GothamBlack,Visible=false})
+   assert(fontProbe.FontFace.Family:find("12187365364",1,true),"Inter font failed to initialize")
+   assert(fontProbe.FontFace.Weight==Enum.FontWeight.Heavy,"heavy role failed")
+   fontProbe:Destroy()
+   local semibold=ui:text(ui.canvas,"Semibold probe",{Font="SemiBold",Visible=false})
+   assert(semibold.FontFace.Family:find("12187365364",1,true) and semibold.FontFace.Weight==Enum.FontWeight.SemiBold,"explicit Semibold font role failed")
+   log("V6_FONT",{family=semibold.FontFace.Family,weight=semibold.FontFace.Weight.Name})
+   semibold:Destroy()
+   assert(win.Root.AbsoluteSize.X>20 and win.Root.AbsoluteSize.Y>20,"showcase has no layout size")
+   local chart=win.Root:FindFirstChild("AreaChart",true)
+   assert(chart,"overview chart missing")
+   local plot=chart:FindFirstChild("Plot")
+   assert(plot and plot.AbsoluteSize.X>0 and #plot:GetDescendants()>10,"chart geometry absent")
+   local lineCount=0
+   for _,v in ipairs(plot:GetDescendants()) do if v:IsA("Frame") and math.abs(v.Rotation)>0.01 then lineCount+=1 end end
+   assert(lineCount>8,"smooth chart segments missing")
+   local prof=win.Root.TopBar.Profile
+   local picture=prof:FindFirstChild("Avatar")
+   local green=prof:FindFirstChild("OnlineStatus")
+   assert(green and green.AbsoluteSize.X>0 and green.Visible)
+   log("RUNTIME",{theme=ui:GetThemeName(),chartObjects=#plot:GetDescendants(),lineSegments=lineCount,avatarVisible=picture.Visible,profileStatus=green.Visible,dragHandle=win.DragHandle.Active,resizeHandle=win.ResizeHandle.Visible,rootObjects=#ui.Root:GetDescendants()})
+   geometry("Overview")
+   local saved=win.Root.Position;local old=win.Root.AbsolutePosition
+   local a=ui.canvas.AbsoluteSize
+   win:MoveTo(a.X*.70,a.Y*.65);frameWait()
+   local after=win.Root.AbsolutePosition
+   assert(math.abs(after.X-old.X)>.1 or math.abs(after.Y-old.Y)>.1,"programmatic MoveTo did not move rendered window")
+   log("MOVE",{before=pair(old),after=pair(after),method="programmatic API; no pointer simulation"})
+   win.Root.Position=saved;frameWait()
+   win:SetMinimized(true);frameWait()
+   assert(win.Launcher and win.Launcher.Visible and not win.Root.Visible,"minimize must display launcher, not a collapsed bar")
+   assert(win.Launcher.AbsoluteSize.X==48 and win.Launcher.AbsoluteSize.Y==48,"launcher must be 48px square")
+   win:SetMinimized(false);frameWait();assert(win.Root.Visible and win.Pages.Visible and not win.Launcher.Visible)
+   win:SetSidebarCollapsed(true);frameWait();win:SetSidebarCollapsed(false);frameWait()
+   log("WINDOW",{minimizeRestore=true,collapseRestore=true})
+   assert(win:SelectTab("Controls"));frameWait();geometry("Controls")
+   assert(win:SelectTab("Menus & dialogs"));frameWait();geometry("Menus")
+   local qaTab=win:AddTab({Title="QA verification"})
+   win:SelectTab(qaTab);frameWait()
+   local select=ui:Select(qaTab.Content,{Options={"Viewer","Editor","Admin"},Value="Viewer"})
+   select:Open();frameWait();assert(select:IsOpen(),"native select failed to open")
+   geometry("SelectOpen")
+   select:SetValue("Editor");assert(select:GetValue()=="Editor")
+   select:Close();frameWait();assert(not select:IsOpen())
+   local sw=ui:Switch(qaTab.Content,{Title="Test switch",Value=false})
+   sw:SetValue(true);task.wait(.20);assert(sw:GetValue()==true)
+   log("CONTROLS",{selectOpen=true,selectSelection="Editor",selectClosed=true,switch=true,note="programmatic APIs; hardware pointer events not tested"})
+   win:SelectTab("Workflows");frameWait();geometry("Workflows")
+   win:SelectTab("Overview");frameWait()
+   -- Additional native engine checks. Results are individually reported to
+   -- distinguish an implementation defect from an unavailable input/render path.
+   local failures={}
+   local function check(name,fn)
+    local success,problem=xpcall(fn,debug.traceback)
+    if not success then table.insert(failures,name);log("CHECK_FAIL",{name=name,error=tostring(problem)})
+    else log("CHECK_PASS",{name=name}) end
+   end
+   local function finite(n) return n==n and math.abs(n)<math.huge end
+   local function intersects(o,clip)
+    local p,s=o.AbsolutePosition,o.AbsoluteSize
+    local cp,cs=clip.AbsolutePosition,clip.AbsoluteSize
+    return p.X+s.X>cp.X and p.X<cp.X+cs.X and p.Y+s.Y>cp.Y and p.Y<cp.Y+cs.Y
+   end
+   local function displayedText(root)
+    local out={checked=0,overflow=0,expectedTruncation=0,examples={}}
+    for _,v in ipairs(root:GetDescendants()) do
+     if v:IsA("TextLabel") or v:IsA("TextButton") or v:IsA("TextBox") then
+      local visibleHere=v.Visible and v.Text~="" and v.TextTransparency<1
+      local a=v.Parent
+      while visibleHere and a and a:IsA("GuiObject") do
+       visibleHere=a.Visible and (not a.ClipsDescendants or intersects(v,a));a=a.Parent
+      end
+      if visibleHere and v.AbsoluteSize.X>0 and v.AbsoluteSize.Y>0 then
+       out.checked+=1
+       if not v.TextFits then
+        if v.TextTruncate~=Enum.TextTruncate.None then out.expectedTruncation+=1
+        else
+         out.overflow+=1
+         -- Names/class and dimensions only; no real player text or username.
+         if #out.examples<12 then table.insert(out.examples,{name=v.Name,class=v.ClassName,size=pair(v.AbsoluteSize),bounds=pair(v.TextBounds),wrap=v.TextWrapped}) end
+        end
+       end
+      end
+     end
+    end
+    return out
+   end
+   -- Capture actual layout and TextFits for every demo page; each lazy builder is run.
+   for index,tab in ipairs(table.clone(win.Tabs)) do
+    check("page:"..tab.Title,function()
+     assert(win:SelectTab(index));frameWait()
+     assert(tab.Content and tab.Content.Visible)
+     assert(tab.Content.AbsoluteSize.X>0 and tab.Content.AbsoluteSize.Y>0)
+     local audit=displayedText(tab.Content);audit.page=tab.Title;log("TEXTFIT",audit)
+    end)
+   end
+   win:SelectTab("Overview");frameWait()
+   -- Dedicated narrow-screen fixture: avoid altering the actual user's viewport.
+   local testUI=UI.new({Parent=ui.Root.Parent,Name="EtherealQA_Extended",ReducedMotion=true,DisplayOrder=30})
+   local testWindow=testUI:CreateWindow({Title="Extended QA",Size=UDim2.fromOffset(580,440),MaxSize=Vector2.new(1400,780),LoadAvatar=false})
+   local testTab=testWindow:AddTab({Title="Factory fixture"});frameWait()
+   local page=testTab.Content
+   local overlay=testUI.overlay
+   local total,passed=0,0
+   for _,name in ipairs(testUI:GetComponents()) do
+    total+=1
+    local before=#page:GetDescendants();local overlayBefore=#overlay:GetDescendants()
+    local handle
+    local success,why=xpcall(function()
+     local opts=componentOptions and componentOptions(name) or {Title="QA fixture",Text="Sample",Description="Fictional fixture"}
+     opts=table.clone(opts or {});opts.Animate=false;opts.AutoPlay=false;opts.Shortcut=false
+     -- Demo-only render closures can capture the showcase context; substitute
+     -- a fixture-local child renderer rather than leak cross-context bindings.
+     if opts.Render then opts.Render=function(body) testUI:Button(body,{Text="Sample child"}) end end
+     if type(opts.Pages)=="table" then opts.Pages={{Id="one",Label="Sample",Render=function(body) testUI:Button(body,{Text="Sample child"}) end}} end
+     handle=testUI:Create(name,page,opts)
+     frameWait()
+     assert(handle and handle.Root and handle.Root:IsA("GuiObject"),"missing GUI root")
+     local rs=handle.Root.AbsoluteSize;assert(finite(rs.X) and finite(rs.Y),"non-finite root geometry")
+     assert(handle.Root.Parent~=nil,"root not mounted")
+     -- Open the documented portal where available, then verify it closes.
+     if handle.Open and handle.Close and handle.IsOpen then
+      handle:Open();frameWait();assert(handle:IsOpen(),"open did not persist")
+      handle:Close();frameWait();assert(not handle:IsOpen(),"close did not persist")
+     end
+     local audit=displayedText(handle.Root)
+     handle:Destroy();frameWait();assert(not handle.Root or handle.Root.Parent==nil or #page:GetDescendants()<=before,"factory leaked descendants")
+     local overlayAfter=#overlay:GetDescendants()
+     log("FACTORY",{name=name,status="pass",size=pair(rs),textChecked=audit.checked,textOverflow=audit.overflow,truncated=audit.expectedTruncation,retainedPage=#page:GetDescendants()-before,retainedOverlay=overlayAfter-overlayBefore})
+    end,debug.traceback)
+    if success then passed+=1 else
+     table.insert(failures,"factory:"..name);log("FACTORY",{name=name,status="fail",error=tostring(why)})
+     if handle and handle.Destroy then pcall(function() handle:Destroy() end) end
+     frameWait()
+    end
+    -- Isolate default factory cases with a fresh page-content mount. Preserve list/padding.
+    for _,child in ipairs(page:GetChildren()) do if child:IsA("GuiObject") then child:Destroy() end end
+    frameWait()
+   end
+   log("FACTORY_SUMMARY",{total=total,passed=passed,failed=total-passed})
+   -- Programmatic MoveTo clamps a real laid-out native window at all four corners.
+
+   -- V3 regression fixtures: use actual engine geometry, not TextFits alone.
+   -- All rows are tested even when the containing page is scrolled offscreen.
+   local function near(a,b) return math.abs(a-b)<=2 end
+   local function rect(g)
+    local p,z=g.AbsolutePosition,g.AbsoluteSize
+    return {l=p.X,t=p.Y,r=p.X+z.X,b=p.Y+z.Y}
+   end
+   local function inside(g,host)
+    local a,b=rect(g),rect(host)
+    return a.l>=b.l-2 and a.r<=b.r+2 and a.t>=b.t-2 and a.b<=b.b+2
+   end
+   local function noOverlap(a,b)
+    local x,y=rect(a),rect(b)
+    return x.r<=y.l+1 or y.r<=x.l+1 or x.b<=y.t+1 or y.b<=x.t+1
+   end
+   local function textObject(x) return x:IsA("TextButton") or x:IsA("TextLabel") or x:IsA("TextBox") end
+   local function radiusOf(g)
+    local r=g:FindFirstChildOfClass("UICorner")
+    if not r then return 0 end
+    return r.CornerRadius.Offset+math.min(g.AbsoluteSize.X,g.AbsoluteSize.Y)*r.CornerRadius.Scale
+   end
+   local function nonemptyText(host)
+    for _,g in ipairs(host:GetDescendants()) do
+     if textObject(g) and g.Text~="" then
+      assert(g.AbsoluteSize.X>0 and g.AbsoluteSize.Y>0,"zero-sized visible label")
+      assert(inside(g,host),"text rectangle exceeds allotted cell "..host.Name)
+      assert(g.TextBounds.Y<=g.AbsoluteSize.Y+2,"vertical text clipping "..host.Name)
+      if g.TextTruncate==Enum.TextTruncate.None then
+       assert(g.TextFits,"untruncated text doesn't fit "..host.Name)
+      end
+     end
+    end
+   end
+
+   check("V5 visible rounded window shell",function()
+    local r=win.Root
+    local head=assert(r:FindFirstChild("TopBar"))
+    local side=assert(r:FindFirstChild("SidebarContainer"))
+    local pages=assert(r:FindFirstChild("Pages"))
+    local grip=assert(win.ResizeHandles and win.ResizeHandles.BottomRight,"bottom-right hit area missing")
+    local rr=rect(r)
+    assert(radiusOf(r)==26,"outer shell must retain 26px radius")
+    assert(radiusOf(head)>=16 and radiusOf(side)>=16,"opaque shell layers are not rounded")
+    local a,b=rect(head),rect(side)
+    assert(a.l>=rr.l+6 and a.t>=rr.t+6 and a.r<=rr.r-6,"header not inset from edge")
+    assert(b.l>=rr.l+6 and b.b<=rr.b-6,"sidebar not inset from edge")
+    assert(pages.BackgroundTransparency>=.99,"page backing covers outer corners")
+    assert(grip.Text=="" and grip.BackgroundTransparency==1,"resize grip paints outer corner")
+    local cornerPoints={{rr.l+2,rr.t+2},{rr.r-2,rr.t+2},{rr.l+2,rr.b-2},{rr.r-2,rr.b-2}}
+    for _,child in ipairs(r:GetChildren()) do
+     if child:IsA("GuiObject") and child.Visible and child.BackgroundTransparency<.99 then
+      local cr=rect(child)
+      for _,pt in ipairs(cornerPoints) do
+       assert(not (pt[1]>cr.l and pt[1]<cr.r and pt[2]>cr.t and pt[2]<cr.b),"opaque child covers shell corner: "..child.Name)
+      end
+     end
+    end
+    log("V5_SHELL",{rootRadius=radiusOf(r),headerRadius=radiusOf(head),sidebarRadius=radiusOf(side),rootPosition=pair(r.AbsolutePosition),rootSize=pair(r.AbsoluteSize),headPosition=pair(head.AbsolutePosition),headSize=pair(head.AbsoluteSize),sidebarPosition=pair(side.AbsolutePosition),sidebarSize=pair(side.AbsoluteSize),pagePosition=pair(pages.AbsolutePosition),pageSize=pair(pages.AbsoluteSize),gripPosition=pair(grip.AbsolutePosition),visualLimit="native geometry, not pixel screenshot"})
+   end)
+   check("V3 data table column geometry and scrolling",function()
+    local handle=testUI:DataTable(page,{Title="Synthetic account table",Columns={{Key="Name",Label="Account"},{Key="Status",Label="Status"},{Key="Revenue",Label="Revenue"}},Rows={
+     {Id=101,Name="Fictional long-name enterprise account",Email="person@example.invalid",Status="Active",Revenue=999999},
+     {Id=102,Name="Second account",Status="Past Due",Revenue=123456},
+     {Id=103,Name="Third account",Status="Trialing",Revenue=410000}
+    },PageSize=3})
+    local v=assert(handle.Root:FindFirstChild("TableViewport",true))
+    local grid=assert(v:FindFirstChild("TableGrid"))
+    local headers=assert(grid:FindFirstChild("TableHeaders"))
+    local rows=assert(grid:FindFirstChild("Rows"))
+    testWindow:SetSidebarCollapsed(false)
+    local area=testUI.canvas.AbsoluteSize
+    assert(area.X>=1100,"viewport too small for wide table fixture")
+    for _,width in ipairs({1080,580,440}) do
+     testWindow.Root.Size=UDim2.fromOffset(width,440);testWindow:MoveTo(area.X/2,area.Y/2)
+     frameWait();frameWait()
+     assert(testUI.canvas.AbsoluteSize==area,"fixture changed viewport instead of window")
+     assert(v.ClipsDescendants and v.ScrollingDirection==Enum.ScrollingDirection.X,"horizontal viewport not clipped")
+     local count=0
+     local function checkSelection(row)
+      local hit=assert(row:FindFirstChild("Selection"),"selection hit target absent")
+      local checkbox=assert(hit:FindFirstChild("Checkbox"),"visual checkbox absent")
+      assert(checkbox.AbsoluteSize.X<=18 and checkbox.AbsoluteSize.Y<=18 and checkbox.AbsoluteSize.X>=12 and checkbox.AbsoluteSize.Y>=12,"visual checkbox not compact")
+      assert(hit.AbsoluteSize.X>=checkbox.AbsoluteSize.X and hit.AbsoluteSize.Y>=checkbox.AbsoluteSize.Y and inside(checkbox,hit),"checkbox hit area invalid")
+      assert(inside(hit,row) and noOverlap(hit,row.Cell_Name),"checkbox overlaps first column")
+      assert(hit:GetAttribute("Selected")==false,"unselected fixture starts checked")
+      assert(checkbox.CheckMark.Text=="","unchecked visual has a mark")
+      return pair(checkbox.AbsoluteSize)
+     end
+     local checkSize=checkSelection(headers)
+     local keys={"Name","Status","Revenue"}
+     for _,row in ipairs(rows:GetChildren()) do
+      if row.Name=="TableRow" then
+       count+=1
+       checkSelection(row)
+       local previous=nil
+       for _,key in ipairs(keys) do
+        local cell=assert(row:FindFirstChild("Cell_"..key))
+        local heading=assert(headers:FindFirstChild("Cell_"..key))
+        local c,h=rect(cell),rect(heading)
+        local prior=previous and rect(previous) or nil
+        log("TABLE_CELL_GEOMETRY",{window=width,row=count,key=key,grid=rect(grid),viewport=rect(v),rowRect=rect(row),headerRect=rect(headers),cell=c,heading=h,previousKey=previous and previous.Name or "",previous=prior,overlap=prior and math.max(0,prior.r-c.l) or 0,cellSizeSpec=tostring(cell.Size),cellPosSpec=tostring(cell.Position),gridCanvas=pair(v.CanvasPosition)})
+        assert(inside(cell,row) and inside(heading,headers),"column outside row: "..key.." at "..width)
+        assert(near(c.l,h.l) and near(c.r,h.r),"header/row column mismatch "..key.." at "..width)
+        if previous then assert(noOverlap(previous,cell),string.format("neighboring columns overlap %s→%s by %.3fpx at window %d row %d",previous.Name,cell.Name,prior.r-c.l,width,count)) end
+        previous=cell
+        nonemptyText(cell)
+        if key=="Revenue" then
+         local amount=assert(cell:FindFirstChildOfClass("TextLabel"))
+         assert(amount.TextFits and amount.TextXAlignment==Enum.TextXAlignment.Right,"numeric amount truncated or misaligned")
+         assert(noOverlap(row.Cell_Status,amount),"status obscures revenue")
+        elseif key=="Status" then
+         local pill=assert(cell:FindFirstChild("StatusPill"))
+         assert(inside(pill,cell),"status pill exceeds its column")
+         assert(pill.AbsoluteSize.Y<=18,"status pill height exceeds 18px")
+         assert(noOverlap(pill,row.Cell_Revenue),"status pill overlaps revenue")
+        end
+       end
+      end
+     end
+     assert(count==3,"fixture rows missing")
+     local overflow=grid.AbsoluteSize.X-v.AbsoluteWindowSize.X
+     if overflow>8 then
+      v.CanvasPosition=Vector2.new(overflow,0);frameWait()
+      assert(v.CanvasPosition.X>0,"cannot reach horizontally clipped columns")
+      assert(near(grid.AbsolutePosition.X+grid.AbsoluteSize.X,v.AbsolutePosition.X+v.AbsoluteWindowSize.X),"rightmost table edge unreachable")
+      v.CanvasPosition=Vector2.new(0,0);frameWait()
+     end
+     log("TABLE_GEOMETRY",{window=width,viewport=pair(v.AbsoluteSize),grid=pair(grid.AbsoluteSize),rows=count,horizontalOverflow=overflow,checkboxSize=checkSize})
+    end
+    local beforeDrawer=#overlay:GetDescendants()
+    handle:Open({Id=999,Name="QA drawer first",Status="Active",Revenue=999999});frameWait()
+    assert(handle.RecordDrawer and handle.RecordDrawer:IsOpen(),"record drawer failed to open")
+    local content=assert(overlay:FindFirstChild("RecordDetailContent",true),"record drawer missing detail content")
+    local function hasText(root,text)
+     for _,obj in ipairs(root:GetDescendants()) do if textObject(obj) and obj.Text==text then return true end end
+     return false
+    end
+    assert(hasText(content,"QA drawer first"),"detail drawer missing active record")
+    handle:Open({Id=1000,Name="QA drawer second",Status="Trialing",Revenue=123456});frameWait()
+    content=assert(overlay:FindFirstChild("RecordDetailContent",true))
+    assert(hasText(content,"QA drawer second") and not hasText(content,"QA drawer first"),"record drawer contains stale record")
+    handle:CloseDetails();frameWait()
+    assert(not handle.RecordDrawer:IsOpen() and #overlay:GetDescendants()==beforeDrawer,"detail drawer leaked portal")
+    log("V7_DATATABLE_DRAWER",{open=true,rowReplacement=true,close=true,portalCleanup=true})
+    handle:Destroy();frameWait()
+   end)
+   check("V3 KPI 4-2-1 responsive geometry",function()
+    local h=testUI:MetricGrid(page,{Title=false,Items={
+     {Title="Monthly recurring revenue",Value="$999,999",Trend="+14.2%",Description="Compared to last month",Sparkline={2,5,3,7,6,9,8}},
+     {Title="Active subscribers",Value="4,892",Trend="+8.4%"},{Title="Retention",Value="118.6%",Trend="+2.1%"},{Title="Churn",Value="1.24%",Trend="-0.4%"}
+    }})
+    testWindow:SetSidebarCollapsed(false)
+    local area=testUI.canvas.AbsoluteSize
+    assert(area.X>=1260,"viewport too narrow for 1240px KPI fixture")
+    local identity={}
+    for _,o in ipairs(h.Root:GetDescendants()) do if o.Name=="Metric" and o:IsA("GuiObject") then identity[o]=true end end
+    assert(#(function() local t={};for key in pairs(identity) do table.insert(t,key) end;return t end)()==4,"initial KPI fixture cards missing")
+    for _,fixture in ipairs({{1240,4},{760,2},{440,1}}) do
+     testWindow.Root.Size=UDim2.fromOffset(fixture[1],440);testWindow:MoveTo(area.X/2,area.Y/2)
+     frameWait();frameWait()
+     local cards={}
+     for _,o in ipairs(h.Root:GetDescendants()) do if o.Name=="Metric" and o:IsA("GuiObject") then table.insert(cards,o) end end
+     assert(#cards==4,"KPI cards duplicated or missing")
+     for _,card in ipairs(cards) do assert(identity[card],"KPI card rebuilt during reflow") end
+     local top=math.huge
+     for _,card in ipairs(cards) do top=math.min(top,card.AbsolutePosition.Y) end
+     local topCount=0
+     for i,card in ipairs(cards) do
+      if near(card.AbsolutePosition.Y,top) then topCount+=1 end
+      log("KPI_CARD_GEOMETRY",{width=fixture[1],index=i,windowSize=pair(testWindow.Root.AbsoluteSize),windowPosition=pair(testWindow.Root.AbsolutePosition),gridPos=pair(h.Root.AbsolutePosition),gridSize=pair(h.Root.AbsoluteSize),holderPos=pair(card.Parent.Parent.AbsolutePosition),holderSize=pair(card.Parent.Parent.AbsoluteSize),rowPos=pair(card.Parent.AbsolutePosition),rowSize=pair(card.Parent.AbsoluteSize),cardPos=pair(card.AbsolutePosition),cardSize=pair(card.AbsoluteSize),canvasPos=pair(page.CanvasPosition),canvasSize=pair(page.AbsoluteCanvasSize),viewport=pair(page.AbsoluteWindowSize)})
+      assert(inside(card,h.Root),"KPI escapes grid; width="..fixture[1].." card="..i)
+      for j=i+1,#cards do assert(noOverlap(card,cards[j]),"KPI cards overlap") end
+      for _,o in ipairs(card:GetDescendants()) do if textObject(o) and o.Text=="$999,999" then assert(o.TextFits,"metric amount clipped") end end
+      local spark=card:FindFirstChild("MetricSparkline",true)
+      if spark then
+       local segments,diagonal=0,0
+       local srect=rect(spark)
+       assert(inside(spark,card),"sparkline outside metric card")
+       local value=assert(card:FindFirstChild("MetricValue",true))
+       assert(noOverlap(spark,value),"sparkline overlaps metric value")
+       for _,segment in ipairs(spark:GetChildren()) do
+        if segment.Name=="SparklineSegment" then
+         segments+=1
+         assert(segment.AbsoluteSize.Y<=2.5 and segment.AbsoluteSize.Y>0,"sparkline segment is not a thin line")
+         if math.abs(segment.Rotation)>1 then diagonal+=1 end
+         local q=rect(segment);local a=math.rad(segment.Rotation)
+         local cx,cy=(q.l+q.r)/2,(q.t+q.b)/2
+         local ex=math.abs(math.cos(a))*(q.r-q.l)/2+math.abs(math.sin(a))*(q.b-q.t)/2
+         local ey=math.abs(math.sin(a))*(q.r-q.l)/2+math.abs(math.cos(a))*(q.b-q.t)/2
+         assert(cx-ex>=srect.l-2 and cx+ex<=srect.r+2 and cy-ey>=srect.t-2 and cy+ey<=srect.b+2,"rotated sparkline escapes holder")
+        end
+       end
+       assert(segments==6 and diagonal>0,"native sparkline contains missing/flat segments")
+       log("V6_SPARKLINE",{window=fixture[1],segments=segments,diagonal=diagonal,holder=pair(spark.AbsoluteSize)})
+      end
+     end
+     assert(topCount==fixture[2],"wrong cards per row: "..topCount.." expected "..fixture[2])
+     assert(area==testUI.canvas.AbsoluteSize,"viewport changed during reflow")
+     log("KPI_REFLOW",{width=fixture[1],columns=topCount,cards=#cards})
+    end
+    frameWait()
+    assert(page.AbsoluteCanvasSize.Y>page.AbsoluteWindowSize.Y,"stacked KPI content cannot scroll")
+    local extent=page.AbsoluteCanvasSize.Y-page.AbsoluteWindowSize.Y
+    page.CanvasPosition=Vector2.new(0,extent);frameWait()
+    assert(page.CanvasPosition.Y>0,"cannot scroll to stacked cards")
+    page.CanvasPosition=Vector2.new(0,0);testWindow.Root.Size=UDim2.fromOffset(1240,440);frameWait();frameWait()
+    for card in pairs(identity) do assert(card.Parent and card:IsDescendantOf(h.Root),"KPI instance lost on return to wide") end
+    h:Destroy();frameWait()
+   end)
+   check("V3 compact buttons and label bounds",function()
+    local b=testUI:Button(page,{Text="Export report",Size="sm",Variant="outline"})
+    frameWait()
+    assert(b.Root.AbsoluteSize.Y<=32,"compact button too tall")
+    assert(b.Root.TextFits and b.Root.TextBounds.X+12<=b.Root.AbsoluteSize.X+2,"compact text/padding clipped")
+    log("COMPACT",{size=pair(b.Root.AbsoluteSize),textBounds=pair(b.Root.TextBounds)})
+    b:Destroy()
+   end)
+   check("V3 launcher restores exact geometry and selection",function()
+    if testWindow.Minimized then testWindow:SetMinimized(false);frameWait() end
+    testWindow:SetVisible(true)
+    testWindow.Root.Size=UDim2.fromOffset(580,440);testWindow:MoveTo(330,250);frameWait()
+    local size,pos,selected=testWindow.Root.Size,testWindow.Root.Position,testWindow.Selected
+    log("LAUNCHER_BEFORE",{visible=testWindow.Root.Visible,minimized=testWindow.Minimized,canvasSize=pair(testUI.canvas.AbsoluteSize),rootSize=pair(testWindow.Root.AbsoluteSize),rootPosition=pair(testWindow.Root.AbsolutePosition),selected=selected and selected.Title})
+    assert(testWindow.Root.Visible and not testWindow.Minimized,"launcher fixture not expanded before test")
+    testWindow:SetMinimized(true);frameWait()
+    local icon=testWindow.Launcher
+    assert(icon,"launcher was not constructed")
+    log("LAUNCHER_MINIMIZED",{iconVisible=icon.Visible,rootVisible=testWindow.Root.Visible,isCanvasChild=icon.Parent==testUI.canvas,iconParent=icon.Parent and icon.Parent.Name or "nil",canvas=testUI.canvas.Name,isMinimized=testWindow.Minimized,savedVisible=testWindow._wasVisible,iconSize=pair(icon.AbsoluteSize),iconPosition=pair(icon.AbsolutePosition),rootSize=pair(testWindow.Root.AbsoluteSize),rootPosition=pair(testWindow.Root.AbsolutePosition)})
+    assert(icon.Visible,"minimized launcher invisible")
+    assert(not testWindow.Root.Visible,"minimized root remained visible")
+    assert(icon.Parent==testUI.canvas,"launcher not parented to canvas")
+    assert(icon.AbsoluteSize==Vector2.new(48,48) and inside(icon,testUI.canvas),"launcher geometry")
+    local button=assert(testWindow.RestoreButton)
+    local tile=assert(button:FindFirstChild("Tile"))
+    assert(button:IsA("ImageButton") and button.AutoButtonColor==false and button.BackgroundTransparency==1,"launcher does not use transparent non-dimming ImageButton")
+    assert(button.ImageColor3==Color3.new(1,1,1) and button.ImageTransparency==0,"launcher image tinted or dimmed")
+    assert(not icon:FindFirstChild("RestoreTooltip",true),"unexpected launcher hover tooltip")
+    assert(tile.Visible and button.Image=="","native launcher fallback absent")
+    assert(testWindow:SetRestoreImage(123456789),"numeric ID rejected")
+    assert(button.Image=="rbxassetid://123456789" and not tile.Visible,"numeric ID not normalized")
+    local builtin="rbxasset://textures/ui/GuiImagePlaceholder.png"
+    assert(testWindow:SetRestoreImage(builtin) and button.Image==builtin and not tile.Visible,"native URI not accepted")
+    assert(not testWindow:SetRestoreImage("https://example.invalid/logo.png") and button.Image==builtin,"invalid URI altered current artwork")
+    assert(testWindow:SetRestoreImage(nil) and button.Image=="" and tile.Visible,"restore fallback failed")
+    log("V6_RESTORE_IMAGE",{numeric=true,nativeUri=true,externalRejected=true,fallback=true,transparent=true,tooltip=false,note="image assignment only; physical pointer tested separately in mock"})
+    testWindow:SetMinimized(false);frameWait()
+    log("LAUNCHER_RESTORED",{rootVisible=testWindow.Root.Visible,iconVisible=icon.Visible,selectedSame=testWindow.Selected==selected,sizeSame=testWindow.Root.Size==size,positionSame=testWindow.Root.Position==pos,actualSize=tostring(testWindow.Root.Size),expectedSize=tostring(size),actualPosition=tostring(testWindow.Root.Position),expectedPosition=tostring(pos)})
+    assert(testWindow.Root.Visible and not icon.Visible and testWindow.Selected==selected,"launcher restore visibility/selection mismatch")
+    assert(testWindow.Root.Size==size and testWindow.Root.Position==pos,"window size/position changed after restore")
+    log("LAUNCHER",{iconSize=pair(icon.AbsoluteSize),restored=true,pointer="separate structural mock, not physical input"})
+   end)
+
+   check("V4 gauge and treemap native bounds",function()
+    testWindow.Root.Size=UDim2.fromOffset(900,500);testWindow:SetSidebarCollapsed(false);frameWait()
+    local gauge=testUI:GaugeChart(page,{Title="Availability",Data={92},Height=280})
+    local treemap=testUI:TreemapChart(page,{Title="Model usage",Data={{label="Claude",value=50},{label="GPT",value=24},{label="Gemini",value=16},{label="Other",value=10}},Height=280})
+    local function rotatedInside(g,host)
+     local a,b=rect(g),rect(host)
+     local cx,cy=(a.l+a.r)/2,(a.t+a.b)/2
+     local rad=math.rad(g.Rotation)
+     local ex=math.abs(math.cos(rad))*(a.r-a.l)/2+math.abs(math.sin(rad))*(a.b-a.t)/2
+     local ey=math.abs(math.sin(rad))*(a.r-a.l)/2+math.abs(math.cos(rad))*(a.b-a.t)/2
+     return cx-ex>=b.l-2 and cx+ex<=b.r+2 and cy-ey>=b.t-2 and cy+ey<=b.b+2
+    end
+    for _,w in ipairs({900,560}) do
+     testWindow.Root.Size=UDim2.fromOffset(w,500);frameWait();frameWait();frameWait()
+     local plot=assert(gauge.Root:FindFirstChild("Plot"))
+     local arcs=0
+     for _,o in ipairs(plot:GetDescendants()) do
+      if o.Name=="GaugeArc" or o.Name=="GaugeNeedle" or o.Name=="GaugePivot" then
+       arcs+=1;assert(rotatedInside(o,plot),"rotated gauge geometry clips at "..o.Name)
+      elseif o.Name=="GaugeValue" then assert(inside(o,plot) and o.TextFits,"gauge value clipped") end
+     end
+     assert(arcs>10,"missing gauge arc geometry")
+     local tplot=assert(treemap.Root:FindFirstChild("Plot"))
+     local tiles={}
+     for _,o in ipairs(tplot:GetDescendants()) do
+      if o.Name=="TreemapTile" then
+       assert(inside(o,tplot),"treemap tile escapes plot")
+       for _,previous in ipairs(tiles) do assert(noOverlap(previous,o),"treemap overlaps") end
+       table.insert(tiles,o)
+       for _,label in ipairs(o:GetDescendants()) do if label.Name=="TreemapLabel" or label.Name=="TreemapValue" then assert(inside(label,o),"treemap label escapes tile") end end
+      end
+     end
+     assert(#tiles==4,"treemap fixture missing tiles")
+     log("V4_CHART_BOUNDS",{width=w,gaugeParts=arcs,tiles=#tiles})
+    end
+    gauge:Destroy();treemap:Destroy();frameWait()
+   end)
+   check("V4 workflow pause, add and replay",function()
+    local added,paused=0,0
+    local imageAsset="rbxasset://textures/ui/GuiImagePlaceholder.png"
+    local builds=0
+    local h=testUI:AgentProgress(page,{Stages={{Title="Read",Seconds=1,Summary="Quick summary",Detail="Complete local detail",Icon="R",Image=imageAsset,RenderPreview=function(parent) builds+=1;testUI:frame(parent,{Name="QAPreview",Size=UDim2.fromScale(1,1)}) end},{Title="Write",Seconds=1,Summary="Second step",Icon="W"}},Simulate=false,OnAddStage=function() added+=1 end,OnPause=function() paused+=1 end})
+    frameWait()
+    assert(h.Root:FindFirstChild("WorkflowPause",true) and h.Root:FindFirstChild("WorkflowAdd",true),"workflow controls missing")
+    local img=assert(h.Root:FindFirstChild("WorkflowImage",true))
+    local icon=assert(h.Root:FindFirstChild("WorkflowIcon",true))
+    local detail=assert(h.Root:FindFirstChild("WorkflowFullDetail",true))
+    local summary=assert(h.Root:FindFirstChild("WorkflowSummary",true))
+    assert(h:Inspect(1));frameWait()
+    assert(h.InspectedStage==1 and img.Visible and img.Image==imageAsset and not icon.Visible,"image metadata not assigned")
+    assert(summary.Text=="Quick summary" and detail.Text=="Complete local detail" and not detail.Visible,"summary/full detail not separated")
+    local preview=assert(h.Root:FindFirstChild("WorkflowPreview",true))
+    assert(preview.Visible and preview:FindFirstChild("QAPreview",true) and builds==1,"preview not mounted once")
+    h:SetDetailExpanded(true);frameWait();assert(h.DetailExpanded and detail.Visible,"details do not expand")
+    assert(h:Inspect(2));frameWait()
+    assert(h.InspectedStage==2 and not img.Visible and icon.Visible and icon.Text=="W","icon fallback not restored")
+    assert(not h.DetailExpanded and not detail.Visible and summary.Text=="Second step","details not reset for new stage")
+    assert(not preview.Visible and not preview:FindFirstChild("QAPreview",true),"previous stage preview retained")
+    assert(h:Inspect(1));frameWait()
+    assert(preview.Visible and preview:FindFirstChild("QAPreview",true) and builds==2,"preview failed rebuild on stage return")
+    h:Advance(.5);assert(h.Progress>0)
+    h:SetPaused(true);local old=h.Progress;assert(h:Advance(1)==false and h.Progress==old and h.Paused)
+    h:AddStage({Title="Review",Seconds=1});assert(h.StageCount==3 and added==1)
+    h:SetPaused(false);assert(paused>=2)
+    h:Advance(5);assert(h.Completed and h.Progress==1)
+    h:SetStage(1);assert(not h.Completed and h.Progress==0)
+    h:Destroy();frameWait()
+    log("V5_WORKFLOW",{pause=true,add=true,complete=true,replay=true,imageAssigned=true,iconFallback=true,detailsToggle=true,previewLifecycle=true,method="public APIs; image assignment not delivery check"})
+   end)
+
+   check("V5 composer attachment and submit action",function()
+    local submitted=nil
+    local h=testUI:PromptComposer(page,{Models={"Local model"},OnSubmit=function(text,attachments,model) submitted={text=text,attachments=attachments,model=model} end})
+    local id=h:AddAttachment({Id="qa-image",Name="sample.png",Kind="Image",Progress=.5})
+    assert(id=="qa-image","attachment not added")
+    assert(h:SetAttachmentProgress(id,1),"attachment progress action failed")
+    local extra=h:AddAttachment({Id="qa-csv",Name="sample.csv",Kind="CSV"})
+    assert(extra and h:RemoveAttachment(extra),"remove attachment failed")
+    h.Input.Text="Check the fictional workspace"
+    h:Submit();frameWait()
+    assert(submitted and submitted.text=="Check the fictional workspace","submit callback not dispatched")
+    assert(#submitted.attachments==1 and submitted.attachments[1].Id==id and submitted.attachments[1].Progress==1,"attachment state lost")
+    assert(h.Input.Text=="","composer did not clear submitted prompt")
+    h:Destroy();frameWait()
+    log("V5_COMPOSER",{attachmentAdd=true,progress=true,remove=true,submit=true})
+   end)
+
+   check("V6 invisible four-corner resize and maximize geometry",function()
+    local w=testWindow
+    if w.Minimized then w:SetMinimized(false);frameWait() end
+    if w.Maximized then w:SetMaximized(false);frameWait() end
+    w:SetVisible(true)
+    w.Root.Size=UDim2.fromOffset(760,440);frameWait()
+    local area=testUI.canvas.AbsoluteSize
+    w:MoveTo(area.X/2,area.Y/2);frameWait()
+    local cornerCount=0
+    local r=rect(w.Root)
+    for _,entry in ipairs({{"TopLeft",-1,-1},{"TopRight",1,-1},{"BottomLeft",-1,1},{"BottomRight",1,1}}) do
+     local name,xsign,ysign=entry[1],entry[2],entry[3]
+     local g=assert(w.ResizeHandles[name],"missing "..name)
+     local box=rect(g);cornerCount+=1
+     assert(g:IsA("TextButton") and g.Visible and g.Active and g.Text=="" and g.BackgroundTransparency==1 and not g.AutoButtonColor,"corner must be invisible and interactive: "..name)
+     assert(g.AbsoluteSize.X>=12 and g.AbsoluteSize.Y>=12 and g.AbsoluteSize.X<=36 and g.AbsoluteSize.Y<=36,"corner hit target unexpected size")
+     assert(inside(g,w.Root),"corner escapes outer window")
+     assert((xsign<0 and box.l-r.l<=12 or xsign>0 and r.r-box.r<=12) and (ysign<0 and box.t-r.t<=12 or ysign>0 and r.b-box.b<=12),"hit area is not anchored at "..name)
+     log("V6_RESIZE_CORNER",{name=name,root=r,grip=box,alpha=g.BackgroundTransparency,active=g.Active,visible=g.Visible})
+    end
+    assert(cornerCount==4 and w.ResizeHandle==w.ResizeHandles.BottomRight,"four-corner resize aliases missing")
+    local size,pos,selected=w.Root.Size,w.Root.Position,w.Selected
+    assert(w.MaximizeButton and w.MaximizeButton.Visible,"maximize control missing")
+    w:SetMaximized(true);frameWait();frameWait()
+    local function maxBounds()
+     local q=rect(w.Root);local v=rect(testUI.canvas)
+     assert(w.Maximized and near(q.l,v.l+8) and near(q.r,v.r-8) and near(q.t,v.t+8) and near(q.b,v.b-8),"maximize does not fill safe viewport")
+     return q,v
+    end
+    local maxRect,viewport=maxBounds()
+    for _,grip in pairs(w.ResizeHandles) do assert(not grip.Active and not grip.Visible,"maximized grip still active") end
+    assert(not w.DragHandle.Active,"maximized drag strip still active")
+    assert(w.Selected==selected,"maximize changed tab")
+    w:SetMinimized(true);frameWait()
+    assert(w.Minimized and w.Maximized and not w.Root.Visible and w.Launcher.Visible,"minimize from maximized state failed")
+    w:SetMinimized(false);frameWait();frameWait()
+    maxBounds()
+    assert(w.Root.Visible and not w.Launcher.Visible,"maximized restoration visibility")
+    w:SetMaximized(false);frameWait();frameWait()
+    assert(not w.Maximized and w.Root.Size==size and w.Root.Position==pos and w.Selected==selected,"normal size/position/tab failed exact restore")
+    for _,grip in pairs(w.ResizeHandles) do assert(grip.Active and grip.Visible,"normal grip not restored") end
+    log("V6_MAXIMIZE",{maxRect=maxRect,viewport=viewport,restored=true,minimizeFromMax=true,note="native geometry/API; physical pointer only in structural fixture"})
+   end)
+
+
+   check("V7 native Kanban move, filtering and local creation",function()
+    local moves,added=0,0
+    local h=testUI:KanbanBoard(page,{Columns={"Queued","In progress","Shipped"},Items={{Id="a",Title="Review UI",Category="Design",Column="Queued"},{Id="b",Title="Review tests",Category="QA [literal]",Column="In progress"}},OnMove=function(id,lane) assert(id=="a" and lane=="Shipped");moves+=1 end,OnAdd=function() added+=1 end})
+    frameWait()
+    local function countVisible()
+     local n=0;for _,obj in ipairs(h.Root:GetDescendants()) do if obj.Name=="KanbanTask" and obj.Visible and obj.Parent.Visible then n+=1 end end;return n
+    end
+    assert(countVisible()==2,"Kanban initial cards")
+    assert(h:Move("a","Shipped") and moves==1 and h:GetItems()[1].Column=="Shipped","direct lane move failed")
+    assert(not h:Move("none","Queued") and not h:Move("a","missing"),"invalid move accepted")
+    h:SetQuery("[literal]");frameWait();assert(countVisible()==1,"literal category filtering failed")
+    h:SetQuery("");assert(h:SetLaneFilter("Shipped"));frameWait();assert(countVisible()==1,"lane filtering failed")
+    h:SetLaneFilter(nil)
+    assert(h:Add({Id="c",Title="New QA task",Column="Queued"})=="c" and added==1 and not h:Add({Id="c",Title="Duplicate"}),"create or duplicate handling failed")
+    frameWait();assert(countVisible()==3,"new task not visible")
+    local copy=h:GetItems();copy[1].Column="Invalid";assert(h:GetItems()[1].Column=="Shipped","Kanban get leaked state")
+    h:Destroy();frameWait();log("V7_KANBAN",{move=true,literalFilter=true,laneFilter=true,create=true,copy=true})
+   end)
+   check("V7 chart timeframe and header layout",function()
+    local selected
+    local chart=testUI:LineChart(page,{Title="Fictional chart",Subtitle="Comparison",Metric="$123,456",Trend="+5.2%",Height=300,Timeframes={["7D"]={Series={{Name="Current",Data={1,3,2,5}},{Name="Previous",Data={1,2,2,3}}}},["30D"]={Series={{Name="Current",Data={2,4,3,6,5,8}},{Name="Previous",Data={1,2,3,4,4,5}}}}},DefaultTimeframe="7D",OnTimeframeChanged=function(v) selected=v end})
+    frameWait();frameWait()
+    local title=assert(chart.Root:FindFirstChild("ChartTitle",true))
+    local group=assert(chart.Root:FindFirstChild("TimeframeGroup",true))
+    local controls=0;for _,obj in ipairs(group:GetChildren()) do if obj.Name=="ChartTimeframe" then controls+=1;assert(inside(obj,group),"timeframe outside group") end end
+    assert(controls==2 and noOverlap(title,group),"chart title and timeframe overlap")
+    chart:SetTimeframe("30D");frameWait();frameWait()
+    assert(selected=="30D","timeframe did not dispatch callback")
+    local plot=assert(chart.Root:FindFirstChild("Plot"))
+    assert(#plot:GetDescendants()>10,"timeframe plot missing geometry")
+    chart:Destroy();frameWait();log("V7_CHART_TIMEFRAME",{headerNonOverlap=true,controls=controls,callback=selected})
+   end)
+   check("V7 native MultiSelect state, filtering and cleanup",function()
+    local calls=0
+    local start=#overlay:GetDescendants()
+    local h=testUI:MultiSelect(page,{Title="Access roles",Options={
+     {Label="False option",Value=false},{Label="Editor",Value="editor"},{Label="Disabled option",Value="disabled",Disabled=true},{Label="Literal [bracket]",Value="literal"}
+    },Value={false,"editor","editor","disabled"},MaxSelected=2,OnChanged=function(v) calls+=1;v[1]="callback cannot mutate state" end})
+    frameWait()
+    local initial=h:GetValue()
+    assert(#initial==2 and initial[1]==false and initial[2]=="editor","initial normalization lost false/duplicates/disabled")
+    initial[2]="getter clone";assert(h:GetValue()[2]=="editor","getter leaked internal selection")
+    assert(h:ToggleValue("literal")==false and h:ToggleValue("disabled")==false and calls==0,"limit or disabled option changed state")
+    h:Open();frameWait()
+    assert(h:IsOpen() and h:GetVisibleCount()==4,"multiselect portal options missing")
+    local optionList=assert(overlay:FindFirstChild("MultiOptions",true))
+    assert(optionList:IsA("ScrollingFrame") and optionList.AbsoluteSize.X>0 and optionList.AbsoluteSize.Y>0,"multiselect list not laid out")
+    local originalRows={}
+    for _,v in ipairs(optionList:GetChildren()) do if v.Name=="MultiOption" then table.insert(originalRows,v) end end
+    assert(#originalRows==4,"multiselect option rows missing")
+    h:SetQuery("[bracket]");frameWait()
+    assert(h:GetVisibleCount()==1 and h:GetQuery()=="[bracket]","literal filter failed")
+    h:SetQuery("no fictional match");frameWait()
+    assert(h:GetVisibleCount()==0,"no-results filter failed")
+    for _,v in ipairs(originalRows) do assert(v.Parent==optionList,"search unexpectedly rebuilt a row") end
+    assert(h:Clear() and #h:GetValue()==0 and calls==1,"clear did not dispatch once")
+    h:SetQuery("[bracket]");frameWait()
+    assert(h:MoveFocus(1) and h:ActivateFocused(),"focus activation failed")
+    assert(h:IsOpen() and h:GetValue()[1]=="literal" and calls==2,"selection closed menu or callback corrupted value")
+    h:SetOptions({{Label="Editor",Value="editor"}});frameWait()
+    assert(#h:GetValue()==0 and calls==3,"removed selected option retained")
+    for _,v in ipairs(originalRows) do assert(v.Parent==nil,"replaced option row retained") end
+    local newRows=0;for _,v in ipairs(optionList:GetChildren()) do if v.Name=="MultiOption" then newRows+=1 end end;assert(newRows==1,"stale option rows after replacement")
+    h:SetQuery("");assert(h:SetValue({"editor"},true) and calls==3 and h:GetValue()[1]=="editor","silent setter fired callback")
+    h:Close();frameWait();assert(not h:IsOpen(),"multiselect close failed")
+    h:Destroy();frameWait()
+    assert(#overlay:GetDescendants()==start,"multiselect leaked portal descendants")
+    local disabled=testUI:MultiSelect(page,{Disabled=true,Options={"No"}})
+    disabled:Open();frameWait();assert(not disabled:IsOpen() and disabled:ToggleValue("No")==false,"disabled multiselect interacted")
+    disabled:Destroy()
+    log("V7_MULTISELECT",{limit=true,disabled=true,literalSearch=true,callbackClone=true,focusActivation=true,optionsReplacement=true,silentSetter=true,portalCleanup=true,rowIdentity=true,noStaleRows=true})
+   end)
+
+   check("V8 compact InfoTip native placement and pin lifecycle",function()
+    local start=#overlay:GetDescendants()
+    local events={}
+    local h=testUI:InfoTip(page,{Title="Information",Description="Local explanation",IconSize=24,Width=260,Height=104,Render=function(body)
+     testUI:text(body,"Information fixture",{Name="QATipContent",Size=UDim2.new(1,0,0,24)})
+    end,OnOpenChanged=function(open) table.insert(events,open) end})
+    frameWait()
+    assert(h.Root.AbsoluteSize==Vector2.new(24,24) and h.Trigger.Active and h.Trigger.Selectable,"info trigger not compact and interactive")
+    assert(h.Trigger:FindFirstChild("InfoIconRing",true) and h.Trigger:FindFirstChild("InfoIconStem",true) and h.Trigger:FindFirstChild("InfoIconDot",true),"native info glyph incomplete")
+    assert(h.Trigger.BackgroundTransparency==1 and not h:IsOpen() and not h:IsPinned(),"InfoTip must mount closed with no hover tint")
+    local area=testUI.canvas.AbsoluteSize
+    for _,point in ipairs({{0,0},{area.X,area.Y}}) do
+     testWindow:MoveTo(point[1],point[2]);page.CanvasPosition=Vector2.new(0,0);frameWait()
+     h:Open();frameWait();frameWait()
+     assert(h:IsOpen() and h:IsPinned(),"programmatic InfoTip open did not pin")
+     local card=assert(h._portalCard,"InfoTip portal card missing")
+     assert(card.Visible and inside(card,overlay),"info popup extends beyond viewport")
+     local body=assert(card:FindFirstChild("InfoBody",true));local text=assert(body:FindFirstChild("QATipContent"))
+     assert(text.Text=="Information fixture" and text.TextFits and inside(text,body),"InfoTip content not laid out")
+     log("V8_INFOTIP_BOUNDS",{target=point,trigger=rect(h.Root),popup=rect(card),viewport=rect(overlay),pinned=true})
+     h:SetPinned(false);frameWait()
+     assert(not h:IsOpen() and not h:IsPinned() and #overlay:GetDescendants()==start,"InfoTip close left popup/pin state")
+    end
+    assert(#events==4 and events[1]==true and events[2]==false and events[3]==true and events[4]==false,"info lifecycle callback sequence")
+    h:Open();frameWait();h:Destroy();frameWait()
+    assert(#overlay:GetDescendants()==start,"destroyed InfoTip left portal descendants")
+    log("V8_INFOTIP",{compact=true,pin=true,placement=true,cleanup=true,method="native geometry and API; hover/press events tested structurally"})
+   end)
+   check("V8 native interactive control state callback matrix",function()
+    local measures={}
+    local function fixture(name,opts,expected,initial,nextValue,normalize)
+     local calls={}
+     opts.OnChanged=function(v) table.insert(calls,v) end
+     local h=testUI:Create(name,page,opts);frameWait()
+     assert(h:GetValue()==initial,name.." initial value")
+     h:SetValue(nextValue);frameWait();assert(h:GetValue()==expected and #calls==1 and calls[1]==expected,name.." SetValue callback")
+     h:SetValue(nextValue);assert(#calls==1,name.." duplicate value dispatched")
+     h:SetValue(initial,true);assert(h:GetValue()==initial and #calls==1,name.." silent setter dispatched")
+     h:Destroy();frameWait();table.insert(measures,name)
+    end
+    fixture("Switch",{Value=false},true,false,true)
+    fixture("Checkbox",{Value=false},true,false,true)
+    fixture("Slider",{Min=0,Max=10,Step=2,Value=2},8,2,7)
+    fixture("NumberInput",{Min=0,Max=100,Step=5,Value=10},100,10,139)
+    fixture("SegmentedControl",{Options={"A","B"},Value="A"},"B","A","B")
+    fixture("RadioGroup",{Options={"A","B"},Value="A"},"B","A","B")
+    fixture("Input",{Value="alpha"},"beta","alpha","beta")
+    fixture("Textarea",{Value="first"},"second","first","second")
+    fixture("OTPInput",{Length=4,Value="123"},"9876","123","x98765")
+    local b=testUI:Button(page,{Text="Run action",OnClick=function() error("native QA must not dispatch physical input") end})
+    frameWait()
+    assert(b.Root.Active and b.Root.Selectable,"normal button not active")
+    b:SetLoading(true);assert(b:IsLoading() and not b.Root.Active and not b.Root.Selectable,"loading button still active")
+    b:SetDisabled(true);b:SetLoading(false);assert(not b.Root.Active,"disabled button still active")
+    b:SetDisabled(false);b:SetText("Changed action");frameWait()
+    assert(b.Root.Active and b.Root.Selectable and b.Root.Text=="Changed action" and b.Root.TextFits,"button state/label failed restore")
+    b:Destroy()
+    log("V8_CONTROL_STATES",{tested=measures,buttonLoadingDisabled=true,method="native state API; actual Activated callbacks tested structurally"})
+   end)
+
+
+   check("V8 native icon buttons, loading art and half-rating",function()
+    local b=testUI:Button(page,{Text="Create report",Icon="plus",Variant="primary",Size="sm"})
+    frameWait()
+    local icon=assert(b.Root:FindFirstChild("Icon_plus",true))
+    local caption=assert(b.Root:FindFirstChild("ButtonCaption"))
+    assert(icon.Visible and caption.Visible and caption.Text=="Create report" and caption.TextFits,"icon button label or shape missing")
+    assert(inside(icon,b.Root) and inside(caption,b.Root) and noOverlap(icon,caption),"icon and button text geometry overlap")
+    b:SetLoading(true);frameWait()
+    local loader=assert(b.Root:FindFirstChild("LoadingIndicator"))
+    assert(loader.Visible and not icon.Visible and not b.Root.Active,"loading indicator/state missing")
+    b:SetLoading(false);frameWait()
+    assert(icon.Visible and not loader.Visible and b.Root.Active,"button failed loading restore")
+    b:Destroy()
+    local value
+    local rating=testUI:Rating(page,{Value=1,Half=true,OnChanged=function(v) value=v end})
+    rating:SetValue(3.5);frameWait();frameWait()
+    assert(rating:GetValue()==3.5 and value==3.5,"half-rating value/callback")
+    local halfCount=0
+    for _,label in ipairs(rating.Root:GetDescendants()) do
+     if textObject(label) and label.Text=="★" then
+      local clip=label.Parent
+      if clip.Visible and math.abs(clip.AbsoluteSize.X*2-label.AbsoluteSize.X)<=1 then halfCount+=1 end
+     end
+    end
+    assert(halfCount==1,"native half-star fill geometry missing")
+    rating:Destroy()
+    local readOnly=testUI:Rating(page,{Value=2.5,Half=true,ReadOnly=true});frameWait()
+    local count=0
+    for _,obj in ipairs(readOnly.Root:GetChildren()) do
+     if obj:IsA("TextButton") then count+=1;assert(not obj.Active and not obj.Selectable,"readonly rating interactive") end
+    end
+    assert(count==5 and readOnly:GetValue()==2.5,"readonly rating not drawn")
+    readOnly:Destroy()
+    log("V8_ICON_RATING",{iconGeometry=true,loadingArt=true,halfStar=true,readOnly=true})
+   end)
+
+   check("V8 native HSV spectrum and color callbacks",function()
+    local calls,color=0,nil
+    local h=testUI:ColorPicker(page,{Value="#2563EB",OnChanged=function(v) calls+=1;color=v end})
+    frameWait()
+    local sv=assert(h.Spectrum);local rail=assert(h.HueRail)
+    local marker=assert(sv:FindFirstChild("SVMarker"));local hue=assert(rail:FindFirstChild("HueMarker"))
+    assert(sv.Active and rail.Active and inside(sv,h.Root) and inside(rail,h.Root) and noOverlap(sv,rail),"native spectrum/hue geometry")
+    assert(h:SetHSV(.25,.6,.8));frameWait()
+    local hh,ss,vv=h:GetHSV()
+    assert(math.abs(hh-.25)<.001 and math.abs(ss-.6)<.001 and math.abs(vv-.8)<.001 and calls==1,"HSV state/callback")
+    local expected=Color3.fromHSV(.25,.6,.8)
+    assert(color and math.abs(color.R-expected.R)<.01 and math.abs(color.G-expected.G)<.01 and math.abs(color.B-expected.B)<.01,"HSV callback emitted wrong color")
+    assert(math.abs(marker.Position.X.Scale-.6)<.001 and math.abs(marker.Position.Y.Scale-.2)<.001 and hue.Position.X.Scale==.25,"spectrum marker positions incorrect")
+    assert(not h:SetValue("not a hex") and calls==1,"invalid hex changed color")
+    h:SetHSV(.5,.4,.7,true);assert(calls==1,"silent HSV setter emitted")
+    assert(h.Input.Text:sub(1,1)=="#","hex input did not update")
+    h:Destroy();frameWait()
+    log("V8_COLOR",{hue=true,saturation=true,value=true,marker=true,callback=true,invalidHex=true,silent=true})
+   end)
+   check("V8 expanded Kanban layout and local AI artifact actions",function()
+    local before=#overlay:GetDescendants()
+    local removed=0
+    local h=testUI:KanbanBoard(page,{Columns={"Queued","Review","Done"},Items={{Id="one",Title="First",Category="Design",Column="Queued"},{Id="two",Title="Second",Category="QA",Column="Review"}},OnRemove=function() removed+=1 end})
+    testWindow.Root.Size=UDim2.fromOffset(1240,560);frameWait();frameWait()
+    assert(h.ColumnCount==3,"wide Kanban did not arrange three columns")
+    testWindow.Root.Size=UDim2.fromOffset(560,440);frameWait();frameWait()
+    assert(h.ColumnCount==1,"narrow Kanban did not stack")
+    assert(h:SetCategoryFilter("Design"));frameWait()
+    local cards=0;for _,v in ipairs(h.Root:GetDescendants()) do if v.Name=="KanbanTask" and v.Visible then cards+=1 end end
+    assert(cards==1,"category filter didn't apply")
+    assert(h:SetCategoryFilter(nil) and h:Remove("two") and removed==1 and not h:Remove("two"),"task removal callback")
+    h:OpenCreate();frameWait();frameWait()
+    assert(overlay:FindFirstChild("KanbanCreateForm",true) and overlay:FindFirstChild("KanbanSubmit",true),"create-task dialog not mounted")
+    h:Destroy();frameWait();assert(#overlay:GetDescendants()==before,"Kanban create dialog leaked portal")
+    local copied=nil
+    local chat=testUI:AIChatThread(page,{Messages={{Role="Assistant",Text="Fictional result",ToolCalls={{ToolName="Local check",Status="success",OutputJson="{ok:true}"}},Artifact={Title="example.lua",Code="return 17"}}},OnCopyArtifact=function(code,title,index) copied={code,title,index} end})
+    frameWait()
+    assert(chat.Root:FindFirstChild("ToolCallExecutionCard",true) and chat.Root:FindFirstChild("CodeArtifactCard",true),"chat tool/artifact cards missing")
+    assert(chat:SetToolExpanded(1,1,true));frameWait()
+    assert(chat:SetArtifactExpanded(1,true));frameWait()
+    local artifact=assert(chat.Root:FindFirstChild("CodeArtifactCard",true))
+    local box=assert(artifact:FindFirstChild("ArtifactText",true))
+    assert(box:IsA("TextBox") and not box.TextEditable and box.Text=="return 17","artifact preview not read-only")
+    assert(chat:RequestArtifactCopy(1)=="return 17" and copied and copied[1]=="return 17" and copied[2]=="example.lua" and copied[3]==1,"copy callback wrong data")
+    chat:SetArtifactExpanded(1,false);frameWait()
+    local pane=assert(artifact:FindFirstChild("DisclosureBody",true));assert(not pane.Visible,"artifact did not collapse")
+    chat:Destroy();frameWait()
+    log("V8_BOARD_ARTIFACT",{wideColumns=true,narrowStack=true,category=true,remove=true,createPopup=true,toolDisclosure=true,codePreview=true,copyCallback=true,note="local callback, no OS clipboard access"})
+   end)
+   check("V8 showcase settings drawer applies actual session state",function()
+    local selected=win.Selected
+    local oldCompact,oldMotion=win.Collapsed,ui.ReducedMotion
+    assert(win:SelectTab("Menus & dialogs"));frameWait()
+    local tab=win.Selected
+    local drawer=assert(tab.SettingsDrawer,"showcase settings drawer not exposed")
+    drawer:Open();task.wait(.25);frameWait()
+    assert(drawer:IsOpen(),"settings drawer not open")
+    local controls=assert(tab.DrawerSettings,"settings content missing")
+    controls.Compact:SetValue(false);frameWait()
+    local full=win.SidebarContainer.AbsoluteSize.X
+    controls.Compact:SetValue(true);frameWait();frameWait()
+    assert(win.Collapsed and win.SidebarContainer.AbsoluteSize.X<full,"compact setting did not change actual sidebar")
+    local compact=win.SidebarContainer.AbsoluteSize.X
+    controls.Motion:SetValue(not oldMotion);frameWait()
+    assert(ui.ReducedMotion==not oldMotion,"motion setting did not update actual UI")
+    drawer:Close();frameWait();assert(not drawer:IsOpen(),"settings drawer close failed")
+    drawer:Open();task.wait(.25);frameWait()
+    controls=assert(tab.DrawerSettings)
+    assert(controls.Compact:GetValue()==true and controls.Motion:GetValue()==not oldMotion,"reopened settings not persisted")
+    controls.Compact:SetValue(oldCompact);controls.Motion:SetValue(oldMotion)
+    drawer:Close();frameWait()
+    assert(win.Collapsed==oldCompact and ui.ReducedMotion==oldMotion,"settings failed restore")
+    win:SelectTab(selected);frameWait()
+    log("V8_SETTINGS",{sidebarExpanded=full,sidebarCompact=compact,motionChanged=true,persisted=true,restored=true,method="native public state changes; reset/launcher physical click separately tested structurally"})
+   end)
+   check("V9 button grid has no persistent action-status row",function()
+    local previous=win.Selected
+    assert(win:SelectTab("Controls"));frameWait();frameWait()
+    local tab=win.Selected
+    local grid=assert(tab.Content:FindFirstChild("ButtonPreviewGrid",true))
+    assert(not tab.Content:FindFirstChild("ButtonActionStatus",true),"stray persistent button action status retained")
+    local cards={}
+    for _,v in pairs(tab.StyleButtons) do
+     local g=assert(v.Root)
+     assert(g.Parent==grid and g.Visible and g.Active and inside(g,grid),"style button not contained by its grid: "..g.Name)
+     for _,old in ipairs(cards) do assert(noOverlap(g,old),"style buttons geometrically overlap") end
+     table.insert(cards,g)
+    end
+    assert(#cards==6,"missing style button sample")
+    log("V9_BUTTON_GRID",{count=#cards,grid=rect(grid),noPersistentStatus=true,method="native layout; actual Activated callback verified structurally"})
+    win:SelectTab(previous);frameWait()
+   end)
+   check("V9 showcase control widgets change actual local sample state",function()
+    local previous=win.Selected
+    assert(win:SelectTab("Controls"));frameWait()
+    local tab=win.Selected;local c=assert(tab.PreviewControls);local p=assert(tab.LinkedPreview)
+    local old={c.Visibility:GetValue(),c.Opacity:GetValue(),c.Density:GetValue(),c.Range:GetValue(),c.Color:GetValue(),c.Rating:GetValue()}
+    local originalName=tab.WorkspaceName:GetValue();local copies=#tab.WorkspaceCopies
+    local oldRole=tab.WorkspaceRole:GetValue()
+    local success,err=xpcall(function()
+     c.Visibility:SetValue(false);frameWait();assert(not p.Root.Visible,"checkbox did not hide actual preview")
+     c.Visibility:SetValue(true);frameWait();assert(p.Root.Visible,"checkbox did not show preview")
+     c.Opacity:SetValue(25);frameWait();assert(math.abs(p.Swatch.BackgroundTransparency-.75)<.001,"slider did not change swatch opacity")
+     c.Density:SetValue("Compact");frameWait();assert(p.Root.AbsoluteSize.Y==44 and p.Title.Text=="Compact preview","radio did not change density")
+     c.Range:SetValue("7 days");frameWait();assert(p.Range.Text=="7 days","segmented control did not change range")
+     c.Color:SetValue("#ff8800");frameWait();local v=p.Swatch.BackgroundColor3;assert(v.R>.99 and math.abs(v.G-136/255)<.01 and v.B<.01,"picker did not change rendered swatch")
+     c.Rating:SetValue(4.5);frameWait();assert(c.Rating:GetValue()==4.5,"half rating state did not change")
+     tab.WorkspaceRole:SetValue("editor");assert(tab.WorkspaceRole:GetValue()=="editor","role state did not update")
+     assert(tab:WorkspaceAction("Duplicate"));assert(#tab.WorkspaceCopies==copies+1 and tab.WorkspaceName:GetValue()==originalName.." (copy)","duplicate workspace did not update sample")
+     assert(not tab:WorkspaceAction("unknown"),"unknown workspace action accepted")
+    end,debug.traceback)
+    c.Visibility:SetValue(old[1]);c.Opacity:SetValue(old[2]);c.Density:SetValue(old[3]);c.Range:SetValue(old[4]);c.Color:SetValue(old[5]);c.Rating:SetValue(old[6]);tab.WorkspaceRole:SetValue(oldRole);tab.WorkspaceName:SetValue(originalName)
+    while #tab.WorkspaceCopies>copies do table.remove(tab.WorkspaceCopies) end
+    win:SelectTab(previous);frameWait();assert(success,err)
+    log("V9_LINKED_WIDGETS",{visibility=true,opacity=true,density=true,range=true,color=true,halfRating=true,role=true,duplicate=true,method="native state/callback paths; physical input and modal confirmation tested separately structurally"})
+   end)
+   check("V9 workflow pin/follow and token compact controls change rendered state",function()
+    local previous=win.Selected
+    assert(win:SelectTab("Workflows"));frameWait()
+    local tab=win.Selected;local h=assert(tab.Workflow);local oldPaused=h.Paused
+    h:SetPaused(true)
+    local success,err=xpcall(function()
+     h:SetStage(1);h:SetFollowActive(true);assert(h.InspectedStage==1 and h.FollowActive)
+     assert(h:Inspect(3));frameWait()
+     local follow=assert(h.Root:FindFirstChild("WorkflowFollow",true))
+     assert(h.InspectedStage==3 and not h.FollowActive and follow.Visible,"inspect did not pin selected detail")
+     h:SetStage(2);frameWait();assert(h.InspectedStage==3,"automatic stage transition overwrote pinned detail")
+     h:SetFollowActive(true);frameWait();assert(h.InspectedStage==2 and not follow.Visible,"follow did not return to active step")
+     local tokens=assert(tab.TokenUsage);local legend=assert(tokens.Root:FindFirstChild("Breakdown",true));local button=assert(tokens.Root:FindFirstChild("ContextCompact",true))
+     tokens:SetCompacted(true);frameWait();assert(tokens.Compacted and not legend.Visible and button.Text=="Expand","token compact did not hide legend")
+     tokens:SetCompacted(false);frameWait();assert(not tokens.Compacted and legend.Visible and button.Text=="Compact","token expand did not restore legend")
+     local board=assert(tab.Board);local count=#board:GetItems()
+     assert(board:Add({Id="native-qa-9",Title="QA local task",Column="To do"}));assert(board:Move("native-qa-9","Done"))
+     local moved=false;for _,item in ipairs(board:GetItems()) do if item.Id=="native-qa-9" and item.Column=="Done" then moved=true end end
+     assert(moved and board:Remove("native-qa-9") and #board:GetItems()==count,"task actions did not update local model")
+    end,debug.traceback)
+    h:SetStage(1);h:SetFollowActive(true);h:SetPaused(oldPaused);win:SelectTab(previous);frameWait();assert(success,err)
+    log("V9_WORKFLOW_WIDGETS",{pin=true,follow=true,tokenCompact=true,taskAddMoveRemove=true,method="native public state and actual rendered visibility; pointer not simulated"})
+   end)
+   check("V9 responsive workflow art contained in its native card",function()
+    local previous,oldSize,oldPosition,oldCollapsed=win.Selected,win.Root.Size,win.Root.Position,win.Collapsed
+    assert(win:SelectTab("Workflows"));frameWait();frameWait()
+    local tab=win.Selected;local h=assert(tab.Workflow)
+    local oldPaused=h.Paused
+    h:SetPaused(true)
+    local ok,err=xpcall(function()
+     for _,w in ipairs({1240,760,560}) do
+      win:SetSidebarCollapsed(false)
+      win.Root.Size=UDim2.fromOffset(w,700);frameWait();frameWait()
+      local aside=assert(tab.WorkflowAside);local main=assert(tab.WorkflowMain);local shell=assert(tab.WorkflowColumns)
+      assert(inside(aside,shell) and inside(main,shell) and noOverlap(main,aside),"workflow columns escape or overlap responsive container")
+      for i=1,5 do
+       assert(h:Inspect(i));frameWait();frameWait()
+       local region=assert(h.Root:FindFirstChild("WorkflowPreview",true))
+       local artwork=assert(region:FindFirstChild("WorkflowArtwork",true))
+       local artifact=assert(artwork:FindFirstChild("SampleArtifact",true))
+       local scale=assert(artwork:FindFirstChildOfClass("UIScale"))
+       assert(region.Visible and region.ClipsDescendants and artwork.AbsoluteSize.X>0 and artwork.AbsoluteSize.Y>0,"workflow preview not visible/contained")
+       log("V9_WORKFLOW_ART",{width=w,stage=i,region=rect(region),canvas=rect(artwork),artifact=rect(artifact),scale=scale.Scale})
+       assert(scale.Scale>0 and scale.Scale<=1 and inside(artwork,region),"workflow artwork escapes preview region")
+       local ar,rr=rect(artwork),rect(region)
+       assert(math.abs((ar.l+ar.r)-(rr.l+rr.r))<=4 and math.abs((ar.t+ar.b)-(rr.t+rr.b))<=4,"workflow artwork is not centered")
+       assert(inside(artifact,artwork),"sample artwork escapes fixed canvas")
+       local count=0
+       for _,g in ipairs(artifact:GetDescendants()) do
+        if g:IsA("GuiObject") and g.Visible then
+         count+=1
+         assert(g.AbsoluteSize.X>=0 and g.AbsoluteSize.Y>=0 and inside(g,artifact),"workflow preview child escapes art: "..g.Name.." stage "..i.." at "..w)
+        end
+       end
+       assert(count>0,"missing workflow sample artwork children")
+      end
+     end
+    end,debug.traceback)
+    win.Root.Size=oldSize;win.Root.Position=oldPosition;win:SetSidebarCollapsed(oldCollapsed);h:SetPaused(oldPaused);win:SelectTab(previous);frameWait()
+    assert(ok,err)
+   end)
+   check("viewport edges",function()
+    local area=testUI.canvas.AbsoluteSize
+    for _,target in ipairs({{-2000,-2000},{area.X+2000,-2000},{-2000,area.Y+2000},{area.X+2000,area.Y+2000}}) do
+     testWindow:MoveTo(target[1],target[2]);frameWait()
+     local p=testWindow.Root.AbsolutePosition-testUI.canvas.AbsolutePosition
+     local size=testWindow.Root.AbsoluteSize
+     if size.X<=area.X then assert(p.X>=-1 and p.X+size.X<=area.X+1,"horizontal edge escaped") end
+     if size.Y<=area.Y then assert(p.Y>=-1 and p.Y+size.Y<=area.Y+1,"vertical edge escaped") end
+     log("EDGE",{target=target,position=pair(p),size=pair(size),viewport=pair(area)})
+    end
+   end)
+   check("overlay edge bounds",function()
+    local h=testUI:Select(page,{Options={"Long fictional option","Editor","Viewer"},Value="Viewer",Width=300})
+    frameWait()
+    for _,point in ipairs({{0,0},{100000,100000}}) do
+     testWindow:MoveTo(point[1],point[2]);frameWait();h:Open();frameWait();assert(h:IsOpen())
+     local count=0;local area=overlay.AbsoluteSize
+     for _,v in ipairs(overlay:GetChildren()) do
+      if v:IsA("GuiObject") and v.Visible then
+       count+=1;local p=v.AbsolutePosition-overlay.AbsolutePosition;local size=v.AbsoluteSize
+       assert(p.X>=-1 and p.Y>=-1 and p.X+size.X<=area.X+1 and p.Y+size.Y<=area.Y+1,"portal exceeds viewport")
+       log("PORTAL",{name=v.Name,position=pair(p),size=pair(size),viewport=pair(area)})
+      end
+     end
+     assert(count>0,"no visible overlay");h:Close();frameWait()
+    end
+    h:Destroy()
+   end)
+   check("native animation and reduced motion",function()
+    local target=testUI:frame(page,{Size=UDim2.fromOffset(80,20),Position=UDim2.fromOffset(0,0)})
+    testUI:SetReducedMotion(false);frameWait()
+    local tween=testUI:Tween(target,{Size=UDim2.fromOffset(160,20)},.24)
+    assert(tween,"native tween missing")
+    local old=target.Size.X.Offset
+    task.wait(.09);local mid=target.Size.X.Offset
+    task.wait(.25);frameWait();local final=target.Size.X.Offset
+    assert(final==160,"native tween did not reach target")
+    assert(next(testUI._tweens)==nil,"completed tween retained")
+    testUI:Tween(target,{Size=UDim2.fromOffset(100,20)},.24)
+    testUI:Tween(target,{Size=UDim2.fromOffset(140,20)},.24)
+    testUI:SetReducedMotion(true)
+    assert(target.Size.X.Offset==140,"reduced motion did not snap")
+    assert(next(testUI._tweens)==nil,"reduced motion left pending tween")
+    assert(not testUI:Tween(target,{Size=UDim2.fromOffset(180,20)},.2))
+    assert(target.Size.X.Offset==180,"reduced motion failed immediate update")
+    log("ANIMATION",{initial=old,intermediate=mid,completed=final,intermediateObserved=mid>old and mid<final,reducedMotion=true})
+    target:Destroy()
+   end)
+   testUI:Destroy();frameWait()
+   check("fixture cleanup",function() assert(not ui.Root.Parent:FindFirstChild("EtherealQA_Extended")) end)
+   log("EXTENDED_SUMMARY",{failures=failures,allPassed=#failures==0,note="engine geometry and programmatic APIs only, not screenshots or physical input"})
+   assert(#failures==0,"extended QA failures: "..table.concat(failures,", "))
+   -- Timing in the actual Roblox engine. Measure synchronous GUI construction,
+   -- not GPU presentation. Rotate three strategies across ten observed rounds.
+   local parent=ui.Root.Parent
+   local variants={"eager","content","lazy"};local results={eager={},content={},lazy={}}
+   for n=1,12 do
+    for j=1,3 do
+     local mode=variants[(n+j-2)%3+1];local name="EtherealQA_Benchmark_"..n.."_"..j
+     local begin=os.clock()
+     local instance=UI.new({Parent=parent,Name=name,ReducedMotion=true})
+     local sample=instance:CreateWindow({Title="QA benchmark",Size=UDim2.fromOffset(560,380),Lazy=mode~="eager",PrebuildContainers=mode=="content",LoadAvatar=false})
+     for i=1,6 do sample:AddTab({Title="Tab "..i,Build=function(t) for k=1,24 do instance:Button(t.Content,{Text="Button "..k}) end end}) end
+     local ms=(os.clock()-begin)*1000;local objects=1+#instance.Root:GetDescendants()
+     instance:Destroy();frameWait()
+     assert(not parent:FindFirstChild(name),"benchmark mount leaked")
+     if n>2 then table.insert(results[mode],{ms,objects}) end
+    end
+   end
+   for _,mode in ipairs(variants) do
+    local rows=results[mode];table.sort(rows,function(x,y) return x[1]<y[1] end)
+    log("TIMING",{mode=mode,n=#rows,p50=rows[math.ceil(#rows*.5)][1],p95=rows[math.ceil(#rows*.95)][1],objects=rows[1][2]})
+   end
+  end,debug.traceback)
+  listener:Disconnect()
+  log("RUNTIME_ISSUES",{count=#runtimeIssues,issues=runtimeIssues})
+  if ok and #runtimeIssues==0 then log("PASS",{completed=true}) else log("FAIL",{error=tostring(why),runtimeIssues=#runtimeIssues}) end
+ end)
+end

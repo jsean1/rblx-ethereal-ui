@@ -1,0 +1,24 @@
+# Release source provenance
+
+Standalone ModuleScript and demonstration LocalScript snapshots with their historical documentation. V9 additionally includes modular source, portable build and test scripts. Excludes bulky Studio places, ZIP duplicates, screenshots, proof logs, and historical test-only files. Variant sources are extracted exactly from named historical places. Source records describe project provenance only.
+
+All numbered versions V1–V9 are present. V3, V4 and V6 also retain their original pre-refinement source snapshots.
+
+| Version | Variant | Module bytes | Module SHA-256 |
+|---|---|---:|---|
+| [1.0.0](v1/EtherealUI.luau) | release | 130,900 | `ec435e21fb7d380d12ed262f2057ef5b15d16bd74ff6cea5d04318e028b086f3` |
+| [2.0.0](v2/EtherealUI.luau) | release | 191,873 | `d9132421b81f27e7934cc8746a6b8e48f63a6b14f68334785199e0c2d1a9d2c1` |
+| [3.0.0](v3/EtherealUI.luau) | FontFix | 205,770 | `e84fbf549fc3287915aaf8abb9846538dab211f46292ff03fbd703e2ed843fb8` |
+| [3.0.0](v3/original/EtherealUI.luau) | original | 205,427 | `0bf3104cb834f8d84e86999b5366bc24ff459c60af73a13a1a40262c0e18118d` |
+| [4.0.0](v4/EtherealUI.luau) | Refined | 218,706 | `d19f5e2ac023c839987f6d51a93b0def07eaf4d2f370e2b8bafa1032d68b091e` |
+| [4.0.0](v4/original/EtherealUI.luau) | original | 218,216 | `658ed73b48f57e1e56ba427a4679e9b282734a17e56d65ca8bda544bb40cea5c` |
+| [5.0.0](v5/EtherealUI.luau) | release | 226,615 | `5597bb049ec8f6a985063c9a5e5db0cf17fd56a1efb5d1877c9690edb6aa6d03` |
+| [6.0.0](v6/EtherealUI.luau) | Refined | 243,299 | `1081ddb37e959b5acd79c3bcf73d93a74110122cb10a9f790b6c779ea7731956` |
+| [6.0.0](v6/original/EtherealUI.luau) | original | 233,539 | `6323f183ddfd3de0d95ad08126d12c45142a5599fe683c54f45ff70b746ec607` |
+| [7.0.0](v7/EtherealUI.luau) | release | 270,097 | `88a389c5a31873830966c7def8eb63adfaf8fb81ed2ae610fdfc4959497bbe8f` |
+| [8.0.0](v8/EtherealUI.luau) | release | 315,903 | `5e19210c021c91ec80a3801a7aac9252ca98d127c3532268161d60f527e4a91c` |
+| [9.0.0](v9/EtherealUI.luau) | release | 318,639 | `4e3e9e5abfdef95573c3e2952cb12f16206f00eb898e45c9f548c57e65fcacac` |
+
+Detailed source records and demo digests are in [manifest.json](manifest.json). Supporting docs are copied from each historical version; original pre-refinement variant docs were not separately preserved. V9 README and paired-test path were adapted to work from this source-only repository without changing the release sources. All staged release files have checksums in [SHA256SUMS](SHA256SUMS).
+
+Final V9 native QA: FULL PASS against the exact released source hash; 135 factories and extended assertions, 15 workflow stage-by-width cases and 95 text-fit samples across seven pages. See [V9 QA](v9/QA.md) for the ten-round native benchmark and verification limitations.

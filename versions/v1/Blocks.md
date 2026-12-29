@@ -1,0 +1,69 @@
+# Dashboard blocks and templates
+
+Call `ui:Name(parent, options)` with a Roblox GUI container; omit options for defaults. All return a handle with `Root` and `:Destroy()`. Optional `Title=false` removes the heading on most blocks. Blocks use content height and parent width: mount long dashboards inside an automatically sized scrolling canvas. Pass arrays in display order. Callbacks run locally, not on any service. No real credentials, invitations, 2FA changes, charges or trades are performed.
+
+| Block | Options; result / operations |
+|---|---|
+| Sidebar | `Items={ {Id,Label,Count?,Children?}, ... }` or strings; `Collapsed`, `OnSelect(id)`. `:SetCollapsed(bool)` controls link visibility. |
+| HeaderNavbar | `Breadcrumbs={"Workspace","Overview"}`, `OnSearch(text)` (Enter), `OnNotifications()`, `OnProfile()`. |
+| StatCard | `Value,Trend`; `:Set(value, trend)`. Metric label comes from Title. |
+| MetricGrid | `Items={ {Title,Value,Trend}, ... }`. Responds to container width with one, two or four columns. |
+| DataTable | `Columns={{Key="Amount",Label="Amount"},...}, Rows, IdKey="Id", PageSize=8, OnOpen(row), OnSelection(id, selected, row)`. Header buttons toggle stable ascending/descending numeric or textual sort. Search matches rendered fields. Check one or more rows across pages; selected records keep their IDs. `:Sort(key), :SetRows(rows), :SetQuery(text), :GetSelection()`. Replacing data resets selection. Supply stable unique IDs. |
+| FilterBar | `Items={"Active","Pending"}, OnChange(selectedMap)`; independent selectable filters with `:Reset()`. Wire callback to data table to apply your domain rules. |
+| ProfileForm | `Values={Name,Timezone,Bio}, OnSave(values)`; `:GetValues()`. Fields available in `Fields`. |
+| TeamMembers | `Items={{Name,Role}}, Roles={"Member","Editor","Admin"}, OnRole(name,role), OnInvite(name)`. Buttons cycle through roles. |
+| SecuritySettings | `Enabled, Sessions={"Device A"}, OnToggle(enabled), OnRevoke(name)`. Demonstration only. |
+| BillingCard | `Plan,Detail,OnManage()`. The callback may open your own screen. |
+| LoginForm | `OnContinue()`. A Roblox-session continuation UI rather than a web password form. |
+| PromptComposer | `OnSubmit(text)`; `Input` is the TextBox. `:Submit()` rejects whitespace, clears on success. No LLM calls. |
+| AgentProgress | `Stages={"Queued","Working","Complete"}, Stage=1, OnPause(paused)`. `:SetStage(index)`; `Paused` represents UI intent only. |
+| TokenUsage | `Used,Limit`; `:Set(used,limit)`. Meter is clamped; no billing/network usage read. |
+| KanbanBoard | `Columns={"Backlog","Doing","Done"}, Items={{Id,Title,Column}}, OnMove(id,column), OnAdd(item)`. Accessible Move button cycles columns; local task entry. |
+| AIChatThread | `Messages={{Role,Text,ToolResult?}}, OnSend(text)`; `:AddMessage(record)` appends caller-provided responses, optional tool output is expandable. |
+| ApprovalWorkflow | `Items={{Id,Title,Status="Pending"}}, OnDecision(id,"Approved" or "Declined")`. Decisions are single-use per mounted row. |
+| TransactionLedger | DataTable over `Date,Memo,Amount,Status`, with the same selection, drill-in, sort, search and paging APIs. |
+| OrgDirectory | DataTable over `Name,Role,Team`. Provide staff records as Rows. |
+| EventScheduler | `Events={{Date="2026-12-29",Title="Review"}}, OnAdd(event), OnRemove(event)`; `:AddEvent(event)`. Day-sorted agenda. Input checks ISO shape, not calendar validity; no external invites. |
+| SystemHealth | `Items={{Name,Status,Usage?}}, OnAcknowledge(name)`; `:Set(items)`. Usage is 0–1. Set Status to Alert for acknowledgement controls. |
+| NotificationCenter | `Items={{Id,Title,Read?}}, OnRead(id,read), OnDismiss(id)`; `:Add(record)`. Dismiss removes local entry; unread can be toggled. |
+| PageHeaderBar | `Title,Description,Actions={{Label,OnClick}}.` |
+| ProgressMetricCard | StatCard plus `Progress` in [0,1], `:SetProgress(n)`. |
+| AppShell | `Sidebar,Header` are option tables for child blocks. `Render(body,handle)` builds client content; exposes Body, Content, Header and Sidebar. |
+| InteractiveShell | `Pages={{Id,Label,Render=function(body,shell)...end}}, InitialPage, OnNavigate(id)`. `:Navigate(id)` returns success. Pages mount on first visit and retain state. |
+
+## Recipes
+Each template takes a title and named option tables for child blocks. Child handles are available at `template.Blocks[name]`.
+
+| Template | Named blocks |
+|--|--|
+| AnalyticsDashboard | Metrics (MetricGrid), Activity (DataTable) |
+| CustomerDirectory | Metrics, Customers (OrgDirectory) |
+| WorkspaceSettings | Profile, Team, Security, Billing |
+| AIAgentCommandCenter | Agent, Usage, Chat, Review |
+| FintechTradingDesk | Metrics, Ledger, Health |
+| CRMDealPipeline | Pipeline, Contacts, Schedule |
+
+```luau
+local dashboard = ui:FintechTradingDesk(parent, {
+    Title = "Desk overview",
+    Ledger = {
+        Rows = {{Id="demo-1", Date="2026-12-29", Memo="Example transfer", Amount=75, Status="Pending"}},
+        OnOpen = function(row) print("Opened", row.Id) end,
+    },
+    Health = {Items = {{Name="Feed", Status="Healthy", Usage=0.28}}},
+})
+dashboard.Blocks.Ledger:SetQuery("transfer")
+```
+
+Domain-specific datasets are supplied by the caller. Tables create GUI rows only for the current page (up to 200), but scan and sort matching data in memory. Paginate large server datasets before forwarding them. Blocks are native adaptations, not pixel/feature-identical React ports: hover/drag affordances can become click/touch controls, agenda replaces calendar grid, session-aware login replaces email/password, and real third-party connections and persistence are deliberately not included.
+
+Additional composition: Sidebar accepts `Workspaces`, `OnWorkspace(name)`, `Account` and `OnAccount()` and filters page labels as you type. PromptComposer accepts `Context`, `Suggestions`, `Attachments={{Name="..."}}`, `OnAttach(handle)`, and `:AddAttachment(record)`; submit receives text and attachment metadata. No filesystem uploads occur. AnalyticsDashboard adds a native AreaChart as `Revenue` and TokenUsage as `Usage`; FintechTradingDesk adds a CandlestickChart as `Prices`. Dashboard default records are fictional, opt out by passing empty Rows/Items/Messages/Data.
+
+## Enhanced agent and table widgets
+These are native component equivalents based on the dedicated reference pages [composer](https://ethereal-ui.js.org/blocks/prompt-composer), [agent workflow](https://ethereal-ui.js.org/blocks/agent-progress), [token usage](https://ethereal-ui.js.org/blocks/token-usage), and [data table](https://ethereal-ui.js.org/blocks/data-table).
+
+- **PromptComposer**: `Models={"Gemini","Claude","GPT"}`, `SelectedModel`, `OnModelChange(model)`, `:SetModel(model)`; attachment records `{Id?,Name,Kind?,Size?,Progress?}` where progress is 0–1 and Size is a display string. `:AddAttachment(record)` returns an ID, `:SetAttachmentProgress(id, fraction)` updates the existing tile, and `:RemoveAttachment(id)` removes the tile. Optional `Presets` create menu options, and `OnAttach(handle,kind)` allows your own asset-selection UI. `OnRemoveAttachment(id)`, `AutoSync`, `OnAutoSync(bool)`. Submission emits `OnSubmit(text,attachmentMetadata,model,autoSync)` and clears input/attachments. Model selector cycles options via click. Not a file uploader or AI client, and there is no filesystem access.
+- **AgentProgress**: Stages can now be records `{Title,Duration?,Detail?,Status?}`; choose a stage row to inspect caller-provided public logs with `:Inspect(index)` and `OnInspect(index,record)`. `:SetPaused(bool)`, `Paused`, `OnPause(bool)` are controlled UI intent. `Variant="search-stream"` mounts CommandSearchStream; all other variants display public stage status/details, never private AI reasoning.
+- **CommandSearchStream**: `Results={{Title,Category?,Source?,Detail?}}, Query?, Latency?, QueryCount?, Trace={{Title,Status?,Duration?}}, MaxVisible=30`; search filters supplied text, category and source labels. Enter emits `OnSearch(query,handle)`, result activates `OnSelect(record)`, source activates `OnSource(source,record)`. `:SetResults(records,latencyMs,queryCount)`, `:SetQuery(text)`, `:AddTrace(publicEvent)`. Last 50 trace rows retained. No external searching or invented timings. UI is bounded to at most 100 rendered matches.
+- **TokenUsage**: `Segments={{Label,Value,Token?}}`, `Limit`, `ContextLabel`, `PlanName`, `PlanStatus`, `Variant="context-only" or "limits-only"`, `Quotas={{Label,Usage,Reset?}}`; Usage is 0–1 and Reset is supplied display text. `:SetSegments(segments,limit)`, `:SetQuotas(quotas)`, `OnInspectSegment(record)`, `OnCompact(bool)`. Context compaction is caller-controlled; the component doesn't erase any data or calculate usage. `:Set(used,limit)` remains supported.
+- **DataTable**: status filter button cycles `Filters` (default All/Active/Trialing/Past Due), filtering field `FilterKey` defaults Status. `:SetFilter(label)`, `:SetColumnVisible(key,bool)` (at least one column stays visible); header checkbox toggles all rows on this page; sortable headers show direction; first visible field activates `:Open(row)` for an inline native details panel and fires existing `OnOpen(row)`. Export stores filtered/sorted rows and visible columns on handle `LastExport` and calls `OnExport(rows,columns)`; no disk writes. This uses inline details instead of a responsive web drawer, and no external avatars or browser downloads.

@@ -1,0 +1,4851 @@
+--!nonstrict
+-- Ethereal Studio UI | native Roblox GUI, original Luau implementation.
+-- Reference: https://ethereal-ui.js.org/ (Saeful Rohman, MIT).
+-- No network calls, external assets, runtime injection or gameplay logic.
+local UI = {}
+UI.__index = UI
+UI.Version = "8.0.0"
+local function rgb(r,g,b) return Color3.fromRGB(r,g,b) end
+-- Ethereal Default Dark only. Source: upstream MIT globals.css.
+-- Single immutable preset: no light theme and no runtime theme switch.
+local DARK = {
+ Background=rgb(9,9,11), Surface=rgb(18,18,21), Elevated=rgb(24,24,27),
+ Border=rgb(39,39,42), Text=rgb(250,250,250), Muted=rgb(161,161,170),
+ Subtle=rgb(113,113,122), Primary=rgb(59,130,246), PrimaryText=rgb(255,255,255),
+ Secondary=rgb(39,39,42), Accent=rgb(39,39,42), Success=rgb(16,185,129),
+ Warning=rgb(245,158,11), Danger=rgb(244,63,94), Hover=rgb(39,39,42),
+ Popover=rgb(24,24,27), Sidebar=rgb(18,18,21), SecondaryText=rgb(250,250,250),
+ CardText=rgb(250,250,250), Chart1=rgb(59,130,246), Chart2=rgb(139,92,246),
+ Chart3=rgb(16,185,129), Chart4=rgb(245,158,11), Chart5=rgb(244,63,94),
+ InputBorder=rgb(63,63,70), ActiveBackground=rgb(39,39,42)
+}
+local function copy(t)
+ local out={}; for k,v in pairs(t or {}) do out[k]=v end; return out
+end
+local function merge(a,b)
+ local out=copy(a); for k,v in pairs(b or {}) do out[k]=v end; return out
+end
+local function darkName(mode)
+ if type(mode)~="string" then return false end
+ local v=string.lower(mode)
+ return v=="dark" or v=="ethereal dark" or v=="ethereal default" or v=="ethereal"
+end
+local function mixColor(c,target,amount)
+ return Color3.new(c.R+(target.R-c.R)*amount,c.G+(target.G-c.G)*amount,c.B+(target.B-c.B)*amount)
+end
+local function disconnectScope(scope)
+ if not scope then return end
+ for _,conn in ipairs(scope) do conn:Disconnect() end
+ table.clear(scope)
+end
+
+-- Exact upstream UI typeface: Inter (Roblox-owned FontFamily asset).
+-- Cache the Font descriptors; use native Builder Sans only if the family
+-- descriptor cannot be constructed. No HTTP or custom font file loading.
+local INTER_ID=12187365364
+local FACE_ROLE={
+ [Enum.Font.Gotham]="Regular",[Enum.Font.GothamMedium]="Medium",
+ [Enum.Font.GothamBold]="Bold",[Enum.Font.GothamBlack]="Black"
+}
+local INTER={}
+if Font and Font.fromId then
+ for role,weight in pairs({Regular="Regular",Medium="Medium",SemiBold="SemiBold",Bold="Bold",Black="Heavy"}) do
+  -- The enum lookup belongs inside the protected call too. Roblox calls
+  -- the 900 face Heavy, although the font family advertises it as Black.
+  local ok,face=pcall(function()
+   return Font.fromId(INTER_ID,Enum.FontWeight[weight],Enum.FontStyle.Normal)
+  end)
+  if ok then INTER[role]=face end
+ end
+end
+local function assignFontFace(obj,face) obj.FontFace=face end
+function UI:font(obj,legacy)
+ local weight=FACE_ROLE[legacy] or (legacy==nil and "Regular" or nil)
+ if type(legacy)=="string" and (legacy=="Regular" or legacy=="Medium" or legacy=="SemiBold" or legacy=="Bold" or legacy=="Black") then weight=legacy end
+ local face=weight and self._useInter and INTER[weight]
+ if face then
+  local ok=pcall(assignFontFace,obj,face)
+  if ok then return obj end
+ end
+ if weight and Font then
+  local ok=pcall(function()
+   obj.Font=weight=="Regular" and Enum.Font.BuilderSans or weight=="Medium" and Enum.Font.BuilderSansMedium or Enum.Font.BuilderSansBold
+  end)
+  if ok then return obj end
+ end
+ if type(legacy)=="string" and weight then
+  obj.Font=weight=="Regular" and Enum.Font.Gotham or weight=="Medium" and Enum.Font.GothamMedium or Enum.Font.GothamBold
+ elseif legacy~=nil then obj.Font=legacy end
+ return obj
+end
+function UI.new(options)
+ options=options or {}
+ local self=setmetatable({}, UI)
+ assert(options.Theme==nil or darkName(options.Theme),"V8 is Ethereal Dark only")
+ self._theme="Dark"
+ self._useInter=options.UseInter~=false
+ self.FontFamily=self._useInter and INTER.Regular and "Inter" or "Builder Sans"
+ self.tokens=copy(DARK)
+ self._bindings=setmetatable({}, {__mode="k"})
+ self._radiusBindings=setmetatable({}, {__mode="k"})
+ self._connections={}
+ self._windows={}
+ self._hoverStates=setmetatable({}, {__mode="k"})
+ self._tweens=setmetatable({}, {__mode="k"})
+ self.ReducedMotion=options.ReducedMotion==true
+ if options.ReducedMotion==nil then
+  -- GuiService's player preference is read-only and capability-dependent.
+  -- Read once without adding a subscription; explicit options always win.
+  local ok,preferred=pcall(function() return game:GetService("GuiService").ReducedMotionEnabled end)
+  if ok and type(preferred)=="boolean" then self.ReducedMotion=preferred end
+ end
+ self.Shadows=options.Shadows~=false
+ self._alive=true
+ self._onThemeChanged=options.OnThemeChanged
+ self._created=0
+ self._themeWrites=0
+ local parent=options.Parent
+ if not parent then
+  local player=game:GetService("Players").LocalPlayer
+  assert(player,"EtherealUI.new is a LocalScript/client UI API")
+  parent=player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui")
+ end
+ self.screen=self:create("ScreenGui",nil,{
+  Name=options.Name or "EtherealStudioUI",ResetOnSpawn=false,
+  IgnoreGuiInset=options.IgnoreGuiInset==true,DisplayOrder=options.DisplayOrder or 10,
+  ZIndexBehavior=Enum.ZIndexBehavior.Sibling
+ })
+ self.Root=self.screen
+ self.canvas=self:frame(self.screen,{Name="Canvas",BackgroundTransparency=1,Size=UDim2.fromScale(1,1),ZIndex=1})
+ self.overlay=self:frame(self.screen,{Name="Overlay",BackgroundTransparency=1,Size=UDim2.fromScale(1,1),ZIndex=100,Active=false})
+ self.screen.Parent=parent
+ return self
+end
+function UI:create(class,parent,props)
+ assert(self._alive,"UI already destroyed")
+ local obj=Instance.new(class)
+ self._created+=1
+ local isText=class=="TextLabel" or class=="TextButton" or class=="TextBox"
+ for k,v in pairs(props or {}) do if k~="Parent" and not (isText and k=="Font") then obj[k]=v end end
+ if isText and not (props and props.FontFace) then self:font(obj,props and props.Font) end
+ if parent then obj.Parent=parent end
+ return obj
+end
+function UI:_hoverColor(token,base,pressed)
+ -- Preserve exact source colors while avoiding a new Color3 calculation
+ -- on every hover, press and live token rebind. At idle no cache is made.
+ local strength=if token=="Primary" or token=="Danger" or token=="Success" then .10 elseif token=="Secondary" then .20 else nil
+ if not strength and not pressed then return self.tokens.Hover end
+ local key=if strength then token else "__neutral"
+ local source=if strength then base else self.tokens.Hover
+ local card=self.tokens.Surface
+ local cache=self._hoverColorCache
+ if not cache then cache={};self._hoverColorCache=cache end
+ local entry=cache[key]
+ if not entry or entry.Source~=source or entry.Card~=card then
+  entry={Source=source,Card=card,Hover=if strength then mixColor(source,card,strength) else source}
+  cache[key]=entry
+ end
+ if not pressed then return entry.Hover end
+ local backdrop=self.tokens.Background
+ if not entry.Pressed or entry.Backdrop~=backdrop then
+  entry.Backdrop=backdrop;entry.Pressed=mixColor(entry.Hover,backdrop,.18)
+ end
+ return entry.Pressed
+end
+function UI:bind(obj,property,token)
+ local color=self.tokens[token]
+ assert(color~=nil,"Unknown theme token: "..tostring(token))
+ local props=self._bindings[obj]
+ if not props then props={}; self._bindings[obj]=props end
+ props[property]=token
+ local h=self._hoverStates[obj]
+ if h and h.inside then
+  if property=="BackgroundColor3" then color=self:_hoverColor(token,color,h.pressed)
+  elseif property=="TextColor3" and (token=="Muted" or token=="Subtle") then color=self.tokens.Text end
+ end
+ if obj[property]~=color then obj[property]=color;self._themeWrites+=1 end
+ return obj
+end
+-- Native hover/keyboard focus treatment. No frame polling. Keep semantic color
+-- bindings separate so selection changes never leave a stale hover shade.
+function UI:Interactive(button)
+ if self._hoverStates[button] then return button end
+ local state={inside=false,mouse=false,focus=false,pressed=false,paintedPress=false}
+ self._hoverStates[button]=state
+ local function paint()
+  if not button.Active and state.cancelPress then state.cancelPress();return end
+  local active=button.Active and (state.mouse or state.focus or state.pressed)
+  local pressed=active and state.pressed
+  if active~=state.inside or pressed~=state.paintedPress then
+   local wasInside=state.inside
+   state.inside=active;state.paintedPress=pressed
+   local bindings=self._bindings[button] or {}
+   local token=bindings.BackgroundColor3
+   if active then
+    if not wasInside then state.oldColor=button.BackgroundColor3;state.oldTransparency=button.BackgroundTransparency;state.oldTextColor=button.TextColor3 end
+    local base=token and self.tokens[token] or state.oldColor or button.BackgroundColor3
+    button.BackgroundColor3=self:_hoverColor(token,base,pressed)
+    -- Reference outline/ghost hover uses opaque accent, not a translucent veil.
+    if button.BackgroundTransparency==1 then button.BackgroundTransparency=0 end
+    if bindings.TextColor3=="Muted" or bindings.TextColor3=="Subtle" then button.TextColor3=self.tokens.Text end
+   elseif wasInside then
+    if token then button.BackgroundColor3=self.tokens[token] elseif state.oldColor then button.BackgroundColor3=state.oldColor end
+    if state.oldTransparency~=nil then button.BackgroundTransparency=state.oldTransparency end
+    if bindings.TextColor3 then button.TextColor3=self.tokens[bindings.TextColor3] elseif state.oldTextColor then button.TextColor3=state.oldTextColor end
+   end
+  end
+  -- Components share five hover/focus signals rather than duplicating them.
+  if state.observers then for _,observe in ipairs(state.observers) do observe(state.mouse,state.focus,button.Active,state.pressed) end end
+ end
+ state.paint=paint
+ self:connect(button,button.MouseEnter,function() state.mouse=true;paint() end)
+ self:connect(button,button.MouseLeave,function()
+  state.mouse=false
+  if state.cancelPress and state.pressType==Enum.UserInputType.MouseButton1 then state.cancelPress() else paint() end
+ end)
+ self:connect(button,button.SelectionGained,function() state.focus=true;paint() end)
+ self:connect(button,button.SelectionLost,function() state.focus=false;paint() end)
+ self:connect(button,button:GetPropertyChangedSignal("Active"),paint)
+ return button
+end
+-- Opt in only for actual action buttons. One idle InputBegan connection;
+-- pointer-up, focus-loss and destruction listeners exist only for the gesture.
+-- This is visual feedback only; Activated remains the callback authority.
+function UI:PressFeedback(button)
+ self:Interactive(button)
+ local state=self._hoverStates[button]
+ if state.pressFeedback then return button end
+ state.pressFeedback=true
+ self:connect(button,button.InputBegan,function(input)
+  if not button.Active or not button.Visible then return end
+  local kind=input.UserInputType
+  if kind~=Enum.UserInputType.MouseButton1 and kind~=Enum.UserInputType.Touch and input.KeyCode~=Enum.KeyCode.ButtonA and input.KeyCode~=Enum.KeyCode.Return and input.KeyCode~=Enum.KeyCode.Space then return end
+  if state.cancelPress then return end
+  if self._activePress then self._activePress() end
+  local ending,lost,destroyed
+  local function finish(skipPaint)
+   if not state.cancelPress then return end
+   state.cancelPress=nil;state.pressed=false;state.pressType=nil
+   if self._activePress==finish then self._activePress=nil end
+   if ending then ending:Disconnect() end;if lost then lost:Disconnect() end;if destroyed then destroyed:Disconnect() end
+   if not skipPaint and self._alive and button.Parent then state.paint() end
+  end
+  state.pressed=true;state.pressType=kind;state.cancelPress=finish;self._activePress=finish
+  state.paint()
+  local inputService=game:GetService("UserInputService")
+  ending=inputService.InputEnded:Connect(function(current)
+   if current==input or (kind==Enum.UserInputType.MouseButton1 and current.UserInputType==kind) or (kind~=Enum.UserInputType.Touch and kind~=Enum.UserInputType.MouseButton1 and current.KeyCode==input.KeyCode) then finish() end
+  end)
+  if inputService.WindowFocusReleased then lost=inputService.WindowFocusReleased:Connect(function() finish() end) end
+  destroyed=button.Destroying:Connect(function() finish(true) end)
+ end)
+ return button
+end
+function UI:OnInteraction(button,observer)
+ self:Interactive(button)
+ local state=self._hoverStates[button]
+ if not state.observers then state.observers={} end
+ table.insert(state.observers,observer)
+ return button
+end
+function UI:frame(parent,props,token)
+ local b=self:create("Frame",parent,merge({BorderSizePixel=0,Size=UDim2.fromScale(1,1)},props))
+ if token or not (props and props.BackgroundColor3) then self:bind(b,"BackgroundColor3",token or "Surface") end
+ return b
+end
+function UI:text(parent,value,props,token)
+ local b=self:create("TextLabel",parent,merge({
+  BorderSizePixel=0, BackgroundTransparency=1, Text=tostring(value or ""),
+  Size=UDim2.new(1,0,0,22), Font=Enum.Font.Gotham, TextSize=14,
+  TextXAlignment=Enum.TextXAlignment.Left, TextYAlignment=Enum.TextYAlignment.Center,
+  TextTruncate=Enum.TextTruncate.AtEnd
+ },props))
+ if token or not (props and props.TextColor3) then self:bind(b,"TextColor3",token or "Text") end
+ return b
+end
+function UI:button(parent,value,props,token)
+ local noHover=props and props.NoHover
+ local config=merge({
+  BorderSizePixel=0,Text=tostring(value or ""),Size=UDim2.new(1,0,0,32),
+  AutoButtonColor=false,Active=true,Selectable=true,Font=Enum.Font.GothamMedium,TextSize=13,
+  TextTruncate=Enum.TextTruncate.AtEnd
+ },props)
+ config.NoHover=nil
+ local b=self:create("TextButton",parent,config)
+ if token or not (props and props.BackgroundColor3) then self:bind(b,"BackgroundColor3",token or "Secondary") end
+ if not (props and props.TextColor3) then self:bind(b,"TextColor3",token=="Primary" and "PrimaryText" or "Text") end
+ if not noHover then self:Interactive(b) end
+ return b
+end
+-- Small native vector-like icons: drawn with local frames/strokes, not
+-- Unicode-dependent glyphs or downloaded asset IDs. Coordinates use a 16px box.
+local function shapeIcon(ui,parent,name,position,token)
+ local root=ui:frame(parent,{Name="Icon_"..name,Size=UDim2.fromOffset(16,16),Position=position,BackgroundTransparency=1,Active=false},"Surface")
+ local function line(x1,y1,x2,y2,thick)
+  local dx,dy=x2-x1,y2-y1;local len=math.sqrt(dx*dx+dy*dy)
+  local part=ui:frame(root,{Size=UDim2.fromOffset(len,thick or 1.4),Position=UDim2.fromOffset((x1+x2-len)/2,(y1+y2-(thick or 1.4))/2),Rotation=math.deg(math.atan2(dy,dx)),Active=false},token)
+  ui:radius(part,1)
+ end
+ local function box(x,y,w,h,r)
+  local part=ui:frame(root,{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundTransparency=1,Active=false},token)
+  ui:radius(part,r or 2);ui:stroke(part,token)
+ end
+ if name=="home" then
+  line(2,7,8,2);line(8,2,14,7);line(4,6,4,14);line(4,14,12,14);line(12,14,12,6);line(7,14,7,10);line(7,10,9,10);line(9,10,9,14)
+ elseif name=="controls" then
+  for i,x in ipairs({3,8,13}) do
+   local y=({5,10,7})[i];line(x,2,x,y-2);line(x,y+2,x,14);box(x-2,y-2,4,4,1)
+  end
+ elseif name=="menu" then
+  box(2,2,12,12,2);for y=5,11,3 do line(5,y,11,y) end
+ elseif name=="chart" then
+  line(2,2,2,14);line(2,14,14,14);line(5,12,5,8,2);line(9,12,9,5,2);line(13,12,13,2,2)
+ elseif name=="workflow" then
+  box(1,2,5,5,2);box(10,9,5,5,2);line(6,4.5,12.5,4.5);line(12.5,4.5,12.5,9)
+ elseif name=="grid" then
+  for i=0,1 do for j=0,1 do box(2+i*7,2+j*7,5,5,1) end end
+ elseif name=="search" then
+  box(2,2,9,9,5);line(10,10,14,14,1.6)
+ elseif name=="close" then
+  line(4,4,12,12,1.6);line(12,4,4,12,1.6)
+ elseif name=="minus" then
+  line(3,8,13,8,1.6)
+ elseif name=="chevron-left" then
+  line(10,3.5,5.5,8,1.5);line(5.5,8,10,12.5,1.5)
+ elseif name=="chevron-right" then
+  line(6,3.5,10.5,8,1.5);line(10.5,8,6,12.5,1.5)
+ else
+  box(4,4,8,8,2)
+ end
+ return root
+end
+-- Internal native vector icon helpers for Display and shell controls.
+function UI:_icon(parent,name,position,token) return shapeIcon(self,parent,name,position,token) end
+local function paintIcon(ui,icon,token)
+ if not icon then return end
+ for _,piece in ipairs(icon:GetDescendants()) do
+  if piece:IsA("UIStroke") then ui:bind(piece,"Color",token)
+  elseif piece:IsA("Frame") and piece.BackgroundTransparency==0 then ui:bind(piece,"BackgroundColor3",token) end
+ end
+end
+function UI:_paintIcon(icon,token) paintIcon(self,icon,token) end
+function UI:radius(obj,px)
+ px=px or 8
+ local value=UDim.new(0,math.round(px))
+ local corner=obj:FindFirstChildOfClass("UICorner")
+ if not corner then corner=self:create("UICorner",obj,{CornerRadius=value})
+ else corner.CornerRadius=value end
+ self._radiusBindings[corner]=px
+ return corner
+end
+function UI:stroke(obj,token)
+ local stroke=obj:FindFirstChildOfClass("UIStroke")
+ if not stroke then stroke=self:create("UIStroke",obj,{Thickness=1,ApplyStrokeMode=Enum.ApplyStrokeMode.Border}) end
+ self:bind(stroke,"Color",token or "Border")
+ return stroke
+end
+function UI:shadow(obj,blur,alpha,offset)
+ if not self.Shadows then return nil end
+ local shadow
+ local ok=pcall(function()
+  shadow=Instance.new("UIShadow")
+  shadow.Name="EtherealElevation"
+  shadow.BlurRadius=UDim.new(0,blur or 18)
+  shadow.Color=Color3.new(0,0,0)
+  shadow.Transparency=alpha or .6
+  shadow.Offset=UDim2.fromOffset(0,offset or 8)
+  shadow.ShowBehindParent=true
+  shadow.Parent=obj
+ end)
+ if not ok then if shadow then shadow:Destroy() end;return nil end
+ self._created+=1;return shadow
+end
+function UI:pad(obj,n)
+ n=n or 8
+ local p=obj:FindFirstChildOfClass("UIPadding") or self:create("UIPadding",obj)
+ p.PaddingTop=UDim.new(0,n);p.PaddingBottom=UDim.new(0,n)
+ p.PaddingLeft=UDim.new(0,n);p.PaddingRight=UDim.new(0,n)
+ return p
+end
+function UI:list(obj,gap,horizontal)
+ return self:create("UIListLayout",obj,{
+  SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,gap or 8),
+  FillDirection=horizontal and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical,
+  HorizontalAlignment=Enum.HorizontalAlignment.Left, VerticalAlignment=Enum.VerticalAlignment.Top
+ })
+end
+function UI:connect(root,signal,fn)
+ local scope=self._connections[root]
+ if not scope then
+  scope={}; self._connections[root]=scope
+  scope[1]=root.Destroying:Connect(function()
+   -- Let the other Destroying callbacks run before disconnecting them.
+   task.defer(function()
+    if self._connections[root]==scope then
+     self._connections[root]=nil; disconnectScope(scope)
+    end
+   end)
+  end)
+ end
+ local conn=signal:Connect(fn)
+ scope[#scope+1]=conn
+ return conn
+end
+function UI:emit(fn,...)
+ if type(fn)~="function" then return end
+ local ok,err=pcall(fn,...)
+ if not ok then warn("[Ethereal UI] callback: "..tostring(err)) end
+end
+-- One cancellable native tween per object, and only on an interaction.
+-- No RenderStepped polling. Reduced motion makes all transitions immediate.
+function UI:Tween(obj,props,duration)
+ if not self._alive then return nil end
+ local old=self._tweens[obj]
+ self._tweens[obj]=nil
+ if old then old.Tween:Cancel();old.Tween:Destroy() end
+ if self.ReducedMotion or (duration and duration<=0) then
+  for k,v in pairs(props) do obj[k]=v end;return nil
+ end
+ local service=game:GetService("TweenService")
+ local info=TweenInfo.new(math.clamp(duration or .16,.03,.6),Enum.EasingStyle.Quad,Enum.EasingDirection.Out)
+ local tween=service:Create(obj,info,props)
+ local entry={Tween=tween,Props=props}
+ self._tweens[obj]=entry
+ if tween.Completed then
+  tween.Completed:Once(function()
+   if self._tweens[obj]==entry then self._tweens[obj]=nil;tween:Destroy() end
+  end)
+ end
+ tween:Play()
+ return tween
+end
+function UI:SetReducedMotion(enabled)
+ self.ReducedMotion=enabled==true
+ if self.ReducedMotion then
+  for obj,entry in pairs(self._tweens) do
+   self._tweens[obj]=nil;entry.Tween:Cancel();entry.Tween:Destroy()
+   if obj.Parent then for k,v in pairs(entry.Props) do obj[k]=v end end
+  end
+ end
+end
+function UI:GetTheme() return "Dark" end
+function UI:GetThemeName() return "Ethereal Dark" end
+function UI:SetTheme(mode)
+ -- Kept solely for v1 consumers. Unknown modes are rejected; no state is changed.
+ if not darkName(mode) then return false,"V8 is Ethereal Dark only" end
+ return false
+end
+function UI:ToggleTheme() return false,"V8 is Ethereal Dark only" end
+function UI:GetMetrics()
+ local tracked=0;local connected=0
+ for obj in pairs(self._bindings) do if obj.Parent then tracked+=1 end end
+ for _,scope in pairs(self._connections) do
+  for _,conn in ipairs(scope) do if conn.Connected then connected+=1 end end
+ end
+ return {CreatedInstances=self._created,ThemeTrackedInstances=tracked,ThemeWrites=self._themeWrites,Connections=connected,LiveInstances=#self.screen:GetDescendants()}
+end
+function UI:SetVisible(visible) self.screen.Enabled=visible==true end
+
+local Window={}
+Window.__index=Window
+local Tab={}
+local function tabIndex(self,k)
+ if k=="Content" or k=="Root" then return Tab._ensurePage(self) end
+ if Tab[k] then return Tab[k] end
+ local maker=UI[k]
+ if type(maker)=="function" and UI._componentNames[k] then
+  return function(_,opts)
+   return maker(self.Window.UI,self.Content,opts or {})
+  end
+ end
+ return nil
+end
+Tab.__index=tabIndex
+local HEADER_HEIGHT=56
+local SHELL_INSET=8
+local BODY_TOP=HEADER_HEIGHT+SHELL_INSET+4
+local SIDEBAR_GAP=8
+local function point(input)
+ return input and input.Position and input.Position.X or 0,input and input.Position and input.Position.Y or 0
+end
+-- GuiObject.InputBegan + UserInputService.InputChanged / InputEnded:
+-- drag starts only in the title hit area and follows the captured pointer.
+local function clampAxis(center,size,parentSize,margin)
+ if parentSize<=0 then return center end
+ local lo=size/2+margin;local hi=parentSize-size/2-margin
+ if hi<lo then return parentSize/2 end
+ return math.clamp(center,lo,hi)
+end
+function Window:MoveTo(x,y)
+ local root=self.Root;if not root or self.Maximized then return end
+ local area=self.UI.canvas.AbsoluteSize;local size=root.AbsoluteSize
+ x=clampAxis(x,size.X,area.X,8); y=clampAxis(y,size.Y,area.Y,8)
+ root.Position=UDim2.fromOffset(x,y)
+end
+function Window:GetPosition() return self.Root.Position end
+function Window:SetSidebarCollapsed(value)
+ self.Collapsed=value==true
+ if self._layout then self._layout() end
+end
+local function brandMark(ui,parent,offset,token)
+ local mark=ui:frame(parent,{Name="EtherealMark",Position=offset,Size=UDim2.fromOffset(22,22),BackgroundTransparency=1,Active=false})
+ for i,width in ipairs({21,15,18}) do
+  local stroke=ui:frame(mark,{Position=UDim2.fromOffset(0,2+(i-1)*8),Size=UDim2.fromOffset(width,3),Active=false},token)
+  ui:radius(stroke,2)
+ end
+ return mark
+end
+-- Callers may provide a Roblox-hosted image asset, without external HTTP,
+-- disk access, recoloring, or a hover tooltip. nil/"" restores the native mark.
+local function restoreImageUri(value)
+ if value==nil or value=="" then return "" end
+ if type(value)=="number" and value>0 and value%1==0 then return "rbxassetid://"..string.format("%.0f",value) end
+ if type(value)~="string" then return nil end
+ if value:match("^%d+$") then return "rbxassetid://"..value end
+ if value:match("^rbxassetid://%d+$") or value:match("^rbxasset://[^%s]+$") or value:match("^rbxthumb://[^%s]+$") then return value end
+ return nil
+end
+function Window:SetRestoreImage(value)
+ local image=restoreImageUri(value)
+ if image==nil then return false,"Use a Roblox image asset ID or Roblox content URI." end
+ self._restoreImage=image
+ if self.RestoreButton and self.RestoreButton.Parent then
+  self.RestoreButton.Image=image
+  if self._launcherTile then self._launcherTile.Visible=image=="" end
+ end
+ return true
+end
+function Window:_ensureLauncher()
+ if self.Launcher then return self.Launcher end
+ local ui=self.UI;local root=self.Root
+ local dock=ui:frame(ui.canvas,{Name="EtherealRestore",Size=UDim2.fromOffset(48,48),AnchorPoint=Vector2.new(.5,.5),BackgroundTransparency=1,ZIndex=90,Visible=false})
+ local button=ui:create("ImageButton",dock,{Name="RestoreButton",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,BorderSizePixel=0,AutoButtonColor=false,Active=true,Selectable=true,Image=self._restoreImage or "",ImageTransparency=0,ImageColor3=Color3.new(1,1,1),ScaleType=Enum.ScaleType.Fit})
+ -- Caller artwork is shown directly; only the no-image case uses a native mark.
+ local tile=ui:frame(button,{Name="Tile",Position=UDim2.fromOffset(4,4),Size=UDim2.fromOffset(40,40),Active=false,Visible=(self._restoreImage or "")==""},"Elevated")
+ ui:radius(tile,15);ui:stroke(tile,"InputBorder")
+ brandMark(ui,tile,UDim2.fromOffset(10,9),"Text")
+ self.Launcher=dock;self.RestoreButton=button;self._launcherTile=tile
+ local function move(x,y)
+  local area=ui.canvas.AbsoluteSize
+  x=clampAxis(x,48,area.X,8);y=clampAxis(y,48,area.Y,8)
+  dock.Position=UDim2.fromOffset(x,y)
+ end
+ self._moveLauncher=move
+ local UIS=game:GetService("UserInputService")
+ local moved,change,ended,lost=false,nil,nil,nil
+ local function stop()
+  if change then change:Disconnect();change=nil end
+  if ended then ended:Disconnect();ended=nil end
+  if lost then lost:Disconnect();lost=nil end
+ end
+ self._stopLauncher=stop
+ ui:connect(dock,button.InputBegan,function(input)
+  local touch=input.UserInputType==Enum.UserInputType.Touch
+  moved=false
+  if not touch and input.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+  stop()
+  local ix,iy=point(input)
+  local pos=dock.Position
+  local area=ui.canvas.AbsoluteSize
+  local cx=area.X*pos.X.Scale+pos.X.Offset;local cy=area.Y*pos.Y.Scale+pos.Y.Offset
+  change=UIS.InputChanged:Connect(function(current)
+   if (touch and current~=input) or (not touch and current.UserInputType~=Enum.UserInputType.MouseMovement) then return end
+   local x,y=point(current);local dx,dy=x-ix,y-iy
+   if not moved and dx*dx+dy*dy<36 then return end
+   moved=true;move(cx+dx,cy+dy)
+  end)
+  ended=UIS.InputEnded:Connect(function(current)
+   if (touch and current==input) or (not touch and current.UserInputType==Enum.UserInputType.MouseButton1) then stop() end
+  end)
+  if UIS.WindowFocusReleased then lost=UIS.WindowFocusReleased:Connect(function() moved=true;stop() end) end
+ end)
+ ui:connect(dock,button.Activated,function(input)
+  if moved and (not input or input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1) then moved=false;return end
+  stop();self:SetMinimized(false)
+ end)
+ ui:connect(root,root.Destroying,function() stop();dock:Destroy() end)
+ ui:connect(dock,dock.Destroying,stop)
+ ui:connect(dock,ui.canvas:GetPropertyChangedSignal("AbsoluteSize"),function()
+  local area=ui.canvas.AbsoluteSize;local p=dock.Position
+  move(area.X*p.X.Scale+p.X.Offset,area.Y*p.Y.Scale+p.Y.Offset)
+ end)
+ move(32,64)
+ return dock
+end
+function Window:SetMinimized(value)
+ value=value==true;if value==self.Minimized or not self.Root then return end
+ local root=self.Root;local ui=self.UI
+ local gui=game:GetService("GuiService")
+ if value then
+  if self.Search then self.Search:Close() end;if self._closeProfile then self._closeProfile() end
+  if self._stopDrag then self._stopDrag() end
+  self._expandedPosition=root.Position;self._expandedSize=root.Size
+  -- Minimize is an explicit request to expose the restore launcher, even
+  -- if the caller previously hid the window. SetVisible(false) remains
+  -- the separate action for hiding both.
+  self._wasVisible=true
+  local selection=gui.SelectedObject
+  self._savedSelection=nil
+  if selection and selection:IsDescendantOf(root) then self._savedSelection=selection end
+  local launcher=self:_ensureLauncher()
+  root.Visible=false;launcher.Visible=true
+  if self._savedSelection then gui.SelectedObject=self.RestoreButton end
+ else
+  if self._stopLauncher then self._stopLauncher() end
+  self.Launcher.Visible=false
+    root.Position=self._expandedPosition or root.Position
+  root.Size=self._expandedSize or root.Size
+  root.Visible=self._wasVisible~=false
+  if self._savedSelection and self._savedSelection.Parent and self._savedSelection:IsDescendantOf(root) then gui.SelectedObject=self._savedSelection
+  elseif gui.SelectedObject==self.RestoreButton then gui.SelectedObject=self.MinimizeButton end
+ end
+ self.Minimized=value
+ if not value and self._clampWindow then self._clampWindow() end
+end
+function Window:SetMaximized(value)
+ value=value==true
+ if not self.Root or value==self.Maximized then return end
+ local root=self.Root
+ if self._stopDrag then self._stopDrag() end
+ if self.Search then self.Search:Close() end
+ if self._closeProfile then self._closeProfile() end
+ if value then
+  self._normalPosition=self.Minimized and self._expandedPosition or root.Position
+  self._normalSize=self.Minimized and self._expandedSize or root.Size
+ else
+  root.Position=self._normalPosition or root.Position
+  root.Size=self._normalSize or root.Size
+  if self.Minimized then
+   self._expandedPosition=root.Position
+   self._expandedSize=root.Size
+  end
+ end
+ self.Maximized=value
+ if self._sizeConstraint then self._sizeConstraint.MaxSize=value and Vector2.new(100000,100000) or self._normalMax end
+ if self._syncResizeControls then self._syncResizeControls() end
+ if value and self._fillViewport then self._fillViewport()
+ elseif not self.Minimized and self._clampWindow then self._clampWindow() end
+end
+function UI:CreateWindow(opts)
+ opts=opts or {}
+ local window=setmetatable({UI=self,Tabs={},Selected=nil,Lazy=opts.Lazy~=false,PrebuildContainers=opts.PrebuildContainers==true,Collapsed=false,Minimized=false,Maximized=false,Resizable=opts.Resizable~=false},Window)
+ window:SetRestoreImage(opts.RestoreImage)
+ local root=self:frame(self.canvas,{
+  Name=opts.Name or "EtherealWindow",
+  AnchorPoint=Vector2.new(.5,.5), Position=opts.Position or UDim2.fromScale(.5,.5),
+  Size=opts.Size or (self.canvas.AbsoluteSize.X>0 and self.canvas.AbsoluteSize.Y>0 and UDim2.fromOffset(math.min(1240,self.canvas.AbsoluteSize.X*.88),math.min(800,self.canvas.AbsoluteSize.Y*.88)) or UDim2.fromScale(.88,.88)),ClipsDescendants=true,Active=true
+ },"Background")
+ window.Root=root
+ -- Roblox UICorner rounds only its host rendering; it does not mask child
+ -- backgrounds to the same path. Inset the opaque header and sidebar and
+ -- round each of them independently, leaving the outer 26px corner visible.
+ self:radius(root,26); self:stroke(root,"Border");self:shadow(root,24,.55,8)
+
+ -- Default reference size is not a resize ceiling. Retain an explicit
+ -- caller MaxSize for normal resizing, but maximize always fills safe area.
+ window._normalMax=opts.MaxSize or Vector2.new(100000,100000)
+ window._minimumSize=opts.MinSize or Vector2.new(480,340)
+ window._sizeConstraint=self:create("UISizeConstraint",root,{MaxSize=window._normalMax})
+ function window._fillViewport()
+  local a=self.canvas.AbsoluteSize
+  if a.X<=0 or a.Y<=0 then return end
+  local w,h=math.max(1,a.X-16),math.max(1,a.Y-16)
+  root.Size=UDim2.fromOffset(w,h);root.Position=UDim2.fromOffset(a.X/2,a.Y/2)
+  if window.Minimized then window._expandedSize=root.Size;window._expandedPosition=root.Position end
+ end
+ local head=self:frame(root,{Name="TopBar",Position=UDim2.fromOffset(SHELL_INSET,SHELL_INSET),Size=UDim2.new(1,-2*SHELL_INSET,0,HEADER_HEIGHT)},"Surface")
+ self:radius(head,19)
+ self:frame(head,{Name="HeaderHairline",Position=UDim2.new(0,18,1,-1),Size=UDim2.new(1,-36,0,1)}, "Border")
+ local brand=self:frame(head,{Position=UDim2.fromOffset(14,14),Size=UDim2.fromOffset(28,28)},"Primary")
+ self:radius(brand,10)
+ brandMark(self,brand,UDim2.fromOffset(4,3),"PrimaryText")
+ local title=self:text(head,opts.Title or "Ethereal UI",{Name="WindowTitle",Position=UDim2.fromOffset(52,9),Size=UDim2.new(1,-429,0,20),TextSize=14,Font="SemiBold"})
+ local subtitle=self:text(head,opts.Subtitle or "Workspace  /  Overview",{Name="WindowBreadcrumb",Position=UDim2.fromOffset(52,30),Size=UDim2.new(1,-429,0,16),TextSize=12},"Muted")
+ local function tool(label,x,size,fn)
+  local b=self:button(head,label,{Position=UDim2.new(1,x,0,12),Size=UDim2.fromOffset(size,32),TextSize=15},"Surface")
+  self:radius(b,8);b.BackgroundTransparency=1
+  local edge=self:stroke(b,"Border");edge.Transparency=1
+  self:OnInteraction(b,function(_,focused,active)
+   edge.Transparency=if active and focused then 0 else 1
+   self:bind(edge,"Color",if focused then "Primary" else "Border")
+  end)
+  self:PressFeedback(b);self:connect(root,b.Activated,function() if b.Active then fn() end end);return b
+ end
+ local close=tool("",-42,32,function()
+  if opts.OnClose then self:emit(opts.OnClose,window) end
+  if opts.DestroyOnClose then window:Destroy() else window:SetVisible(false) end
+ end)
+ close.Name="CloseButton";shapeIcon(self,close,"close",UDim2.new(.5,-8,.5,-8),"Muted")
+ window.MaximizeButton=tool("",-80,32,function() window:SetMaximized(not window.Maximized) end)
+ window.MaximizeButton.Name="MaximizeButton"
+ -- Native outline(s), no font glyph dependency. Two overlapping outlines
+ -- signal restore; a single outline signals maximize.
+ local maxGlyph=self:frame(window.MaximizeButton,{Name="MaximizeGlyph",Size=UDim2.fromOffset(12,12),Position=UDim2.new(.5,-6,.5,-6),BackgroundTransparency=1,Active=false})
+ self:radius(maxGlyph,1);self:stroke(maxGlyph,"Muted")
+ local restoreBack=self:frame(window.MaximizeButton,{Name="RestoreBack",Size=UDim2.fromOffset(10,10),Position=UDim2.new(.5,-3,.5,-8),BackgroundTransparency=1,Visible=false,Active=false})
+ self:radius(restoreBack,1);self:stroke(restoreBack,"Muted")
+ local restoreFront=self:frame(window.MaximizeButton,{Name="RestoreFront",Size=UDim2.fromOffset(10,10),Position=UDim2.new(.5,-7,.5,-4),Visible=false,Active=false},"Surface")
+ self:radius(restoreFront,1);self:stroke(restoreFront,"Muted")
+ window.MinimizeButton=tool("",-118,32,function() window:SetMinimized(not window.Minimized) end)
+ window.MinimizeButton.Name="MinimizeButton";shapeIcon(self,window.MinimizeButton,"minus",UDim2.new(.5,-8,.5,-8),"Muted")
+ local profile=self:button(head,"",{Name="Profile",Position=UDim2.new(1,-159,0,11),Size=UDim2.fromOffset(34,34),BackgroundTransparency=1,NoHover=false},"Surface")
+ self:radius(profile,17);local profileEdge=self:stroke(profile,"Border")
+ self:OnInteraction(profile,function(hover,focus)
+  self:bind(profileEdge,"Color",if focus then "Primary" elseif hover then "InputBorder" else "Border")
+ end)
+ self:PressFeedback(profile)
+ local players=game:GetService("Players");local player=players.LocalPlayer
+ local displayName=player and (player.DisplayName or player.Name) or "Developer"
+ local username=player and player.Name or "Studio session"
+ local fallback=self:text(profile,string.sub(username,1,2):upper(),{Size=UDim2.fromScale(1,1),TextXAlignment=Enum.TextXAlignment.Center,TextSize=11,Font=Enum.Font.GothamBold},"Text")
+ local avatar=self:create("ImageLabel",profile,{Name="Avatar",BackgroundTransparency=1,Size=UDim2.fromScale(1,1),Image=opts.AvatarImage or "",Visible=opts.AvatarImage~=nil,ZIndex=2})
+ self:radius(avatar,17)
+ local statusDot=self:frame(profile,{Name="OnlineStatus",Position=UDim2.new(1,-9,1,-9),Size=UDim2.fromOffset(9,9),ZIndex=3},"Success");self:radius(statusDot,5);local dotStroke=self:stroke(statusDot,"Surface");dotStroke.Thickness=2
+ if opts.AvatarImage then fallback.Visible=false
+ elseif opts.LoadAvatar~=false and player and player.UserId>0 then
+  task.spawn(function()
+   local ok,image,ready=pcall(function() return players:GetUserThumbnailAsync(player.UserId,Enum.ThumbnailType.HeadShot,Enum.ThumbnailSize.Size150x150) end)
+   if ok and image and ready and avatar.Parent then avatar.Image=image;avatar.Visible=true;fallback.Visible=false end
+  end)
+ end
+ local profileMenu
+ window._closeProfile=function() if profileMenu then if profileMenu.Parent then profileMenu:Destroy() end;profileMenu=nil end end
+ self:connect(root,profile.Activated,function()
+  if profileMenu then window._closeProfile();return end
+  local panel=self:frame(self.overlay,{Name="ProfileMenu",Size=UDim2.fromOffset(220,94),Active=true,ZIndex=40},"Popover")
+  profileMenu=panel;self:radius(panel,14);self:stroke(panel,"Border");self:shadow(panel,12,.65,4);self:pad(panel,9);self:list(panel,3,false)
+  self:text(panel,displayName,{TextSize=14,Font=Enum.Font.GothamBold,Size=UDim2.new(1,0,0,22)},"Text")
+  self:text(panel,"@"..username,{TextSize=12,Size=UDim2.new(1,0,0,18)},"Muted")
+  local active=self:text(panel,"●  Online in this session",{TextSize=12,Size=UDim2.new(1,0,0,18)},"Success")
+  local pos=profile.AbsolutePosition;local s=self.overlay.AbsoluteSize
+  panel.Position=UDim2.fromOffset(math.clamp(pos.X-self.overlay.AbsolutePosition.X-185,4,math.max(4,s.X-224)),math.clamp(pos.Y-self.overlay.AbsolutePosition.Y+39,4,math.max(4,s.Y-98)))
+  self:connect(panel,game:GetService("UserInputService").InputBegan,function(input)
+   if input.KeyCode==Enum.KeyCode.Escape or input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+    local x,y=point(input);local p=panel.AbsolutePosition;local d=panel.AbsoluteSize
+    local a=profile.AbsolutePosition;local q=profile.AbsoluteSize
+    local overAvatar=x>=a.X and x<=a.X+q.X and y>=a.Y and y<=a.Y+q.Y
+    if input.KeyCode==Enum.KeyCode.Escape or (not overAvatar and (x<p.X or y<p.Y or x>p.X+d.X or y>p.Y+d.Y)) then window._closeProfile() end
+   end
+  end)
+ end)
+ self:connect(root,root.Destroying,function() if profileMenu then profileMenu:Destroy();profileMenu=nil end end)
+ -- One shared, append-only list instead of copying all earlier tabs for every
+ -- registration. The palette only creates result rows once it opens.
+ window._searchItems={}
+ local search=self:CommandPalette(head,{TriggerText="Quick search",Options=window._searchItems,Width=420,Height=365,OnSelect=function(value) window:SelectTab(value) end})
+ search.Root.Position=UDim2.new(1,-369,0,12);search.Root.Size=UDim2.fromOffset(194,32)
+ window.Search=search
+ local searchButton=search.Trigger
+ if searchButton then
+  searchButton.TextXAlignment=Enum.TextXAlignment.Left
+  local pad=self:create("UIPadding",searchButton,{PaddingLeft=UDim.new(0,31),PaddingRight=UDim.new(0,6)})
+  shapeIcon(self,searchButton,"search",UDim2.fromOffset(-22,8),"Muted")
+  local key=self:frame(searchButton,{Name="ShortcutHint",Position=UDim2.new(1,-46,.5,-10),Size=UDim2.fromOffset(42,20),Active=false},"Elevated")
+  self:radius(key,4);self:stroke(key,"Border")
+  self:text(key,"Ctrl K",{Size=UDim2.fromScale(1,1),TextSize=10,TextXAlignment=Enum.TextXAlignment.Center},"Muted")
+  self:Interactive(searchButton)
+ end
+ -- The draggable strip deliberately excludes all the interactive toolbar buttons.
+ local handle=self:create("TextButton",head,{Name="DragHandle",Text="",AutoButtonColor=false,Active=true,Selectable=false,BackgroundTransparency=1,BorderSizePixel=0,Size=UDim2.new(1,-376,1,0),ZIndex=5})
+ window.DragHandle=handle
+ window._subtitle=subtitle;window._subtitlePrefix=opts.SubtitlePrefix or "Workspace  /  Analytics  /  "
+ local sideBox=self:frame(root,{Name="SidebarContainer",Position=UDim2.fromOffset(SHELL_INSET,BODY_TOP),Size=UDim2.new(0,220,1,-BODY_TOP-SHELL_INSET)},"Sidebar")
+ self:radius(sideBox,19)
+ window.SidebarContainer=sideBox
+ local workspace=self:frame(sideBox,{Name="Workspace",Position=UDim2.fromOffset(10,8),Size=UDim2.new(1,-20,0,48),BackgroundTransparency=1},"Sidebar")
+ self:frame(workspace,{Name="WorkspaceRule",Position=UDim2.new(0,8,1,0),Size=UDim2.new(1,-16,0,1)},"Border")
+ local wicon=self:frame(workspace,{Position=UDim2.fromOffset(8,9),Size=UDim2.fromOffset(28,28)},"Secondary");self:radius(wicon,9)
+ self:text(wicon,"E",{Size=UDim2.fromScale(1,1),TextXAlignment=Enum.TextXAlignment.Center,TextSize=13,Font=Enum.Font.GothamBold},"Primary")
+ local wlabel=self:text(workspace,opts.Workspace or "Studio workspace",{Position=UDim2.fromOffset(44,4),Size=UDim2.new(1,-68,0,19),TextSize=12,Font="SemiBold"})
+ local wsub=self:text(workspace,"Native UI",{Position=UDim2.fromOffset(44,24),Size=UDim2.new(1,-65,0,16),TextSize=10},"Muted")
+ local collapse=self:button(workspace,"",{Position=UDim2.new(1,-23,0,11),Size=UDim2.fromOffset(18,25),TextSize=19},"Elevated");self:radius(collapse,8);self:bind(collapse,"BackgroundColor3","Sidebar");collapse.BackgroundTransparency=1;self:connect(root,collapse.Activated,function() window:SetSidebarCollapsed(not window.Collapsed) end)
+ self:PressFeedback(collapse);collapse.Name="SidebarCollapse";local collapseIcon=shapeIcon(self,collapse,"chevron-left",UDim2.new(.5,-8,.5,-8),"Muted")
+ local side=self:create("ScrollingFrame",sideBox,{
+  Name="Navigation",Position=UDim2.fromOffset(0,67),Size=UDim2.new(1,0,1,-111),
+  BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,
+  ScrollBarThickness=3,ScrollingDirection=Enum.ScrollingDirection.Y,BackgroundTransparency=1
+ })
+ self:bind(side,"ScrollBarImageColor3","Border")
+ self:pad(side,10);self:list(side,4,false)
+ local navTitle=self:text(side,"WORKSPACE",{TextSize=10,Font=Enum.Font.GothamMedium,LayoutOrder=-2,Size=UDim2.new(1,0,0,22)},"Muted")
+ local footer=self:frame(sideBox,{Position=UDim2.new(0,9,1,-37),Size=UDim2.new(1,-18,0,26),BackgroundTransparency=1},"Sidebar")
+ self:frame(footer,{Size=UDim2.new(1,0,0,1)},"Border")
+ local footerLabel=self:text(footer,"●  Studio / local",{Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-4,0,20),TextSize=10},"Muted")
+ window.Sidebar=side
+ local separator=self:frame(root,{Name="SidebarDivider",Position=UDim2.fromOffset(SHELL_INSET+182+4,BODY_TOP+15),Size=UDim2.new(0,1,1,-BODY_TOP-SHELL_INSET-30),BackgroundTransparency=1},"Border")
+ window.Separator=separator
+ local pages=self:frame(root,{Name="Pages",Position=UDim2.fromOffset(SHELL_INSET+182+SIDEBAR_GAP,BODY_TOP),Size=UDim2.new(1,-(2*SHELL_INSET+182+SIDEBAR_GAP),1,-BODY_TOP-SHELL_INSET),ClipsDescendants=true,BackgroundTransparency=1},"Background")
+ window.Pages=pages
+ local corners={
+  TopLeft={0,0,0,0,-1,-1},TopRight={1,-20,0,0,1,-1},
+  BottomLeft={0,0,1,-20,-1,1},BottomRight={1,-20,1,-20,1,1}
+ }
+ window.ResizeHandles={}
+ for _,corner in ipairs({"TopLeft","TopRight","BottomLeft","BottomRight"}) do
+  local d=corners[corner]
+  window.ResizeHandles[corner]=self:create("TextButton",root,{
+   Name=corner=="BottomRight" and "ResizeHandle" or ("ResizeHandle"..corner),
+   Text="",BackgroundTransparency=1,BorderSizePixel=0,Position=UDim2.new(d[1],d[2],d[3],d[4]),
+   Size=UDim2.fromOffset(20,20),AutoButtonColor=false,Active=window.Resizable,Visible=window.Resizable,Selectable=false,ZIndex=10
+  })
+ end
+ window.ResizeHandle=window.ResizeHandles.BottomRight
+ function window._syncResizeControls()
+  for _,grip in pairs(window.ResizeHandles) do grip.Active=window.Resizable and not window.Maximized;grip.Visible=grip.Active end
+  maxGlyph.Visible=not window.Maximized;restoreBack.Visible=window.Maximized;restoreFront.Visible=window.Maximized
+  handle.Active=not window.Maximized and opts.Draggable~=false
+ end
+ window._syncResizeControls()
+ local function layout()
+  local w=root.AbsoluteSize.X
+  local sw=window.Collapsed and 62 or (opts.SidebarWidth or (w>0 and w<680 and 142 or (w>0 and w<1000 and 184 or 220)))
+  sideBox.Size=UDim2.new(0,sw,1,-BODY_TOP-SHELL_INSET)
+  separator.Position=UDim2.fromOffset(SHELL_INSET+sw+4,BODY_TOP+15)
+  pages.Position=UDim2.fromOffset(SHELL_INSET+sw+SIDEBAR_GAP,BODY_TOP)
+  pages.Size=UDim2.new(1,-(2*SHELL_INSET+sw+SIDEBAR_GAP),1,-BODY_TOP-SHELL_INSET)
+  local pagePad=w>=1000 and 20 or 14
+  local pageGap=w>=1000 and 20 or 14
+  if window._pagePadding~=pagePad or window._pageGap~=pageGap then
+   window._pagePadding=pagePad;window._pageGap=pageGap
+   for _,tab in ipairs(window.Tabs) do
+    local page=rawget(tab,"Content")
+    if page then
+     self:pad(page,pagePad)
+     local group=page:FindFirstChildOfClass("UIListLayout")
+     if group then group.Padding=UDim.new(0,pageGap) end
+    end
+   end
+  end
+  wlabel.Visible=not window.Collapsed;wsub.Visible=not window.Collapsed;wicon.Visible=not window.Collapsed;navTitle.Visible=not window.Collapsed;footerLabel.Visible=not window.Collapsed
+  collapseIcon.Rotation=if window.Collapsed then 180 else 0;collapse.Position=window.Collapsed and UDim2.new(.5,-9,0,11) or UDim2.new(1,-23,0,11)
+  for _,t in ipairs(window.Tabs) do
+   if t.IconObject then
+    t.Button.Text=window.Collapsed and "" or t.Title
+    t.IconObject.Position=window.Collapsed and UDim2.new(.5,-8,.5,-8) or UDim2.new(0,-22,.5,-8)
+    t.Padding.PaddingLeft=UDim.new(0,window.Collapsed and 6 or 29)
+   else t.Button.Text=window.Collapsed and t.Icon or (t.Icon.."  "..t.Title) end
+   t.Button.TextXAlignment=window.Collapsed and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
+   if t.Indicator then t.Indicator.Visible=window.Selected==t and not window.Collapsed end
+  end
+  local compact=w>0 and w<650
+  search.Root.Visible=not compact
+  -- Title begins at x=52. Reserve x=369 for wide toolbar or
+  -- x=159 for compact profile (+8px safe gap) from the right.
+  local reserve=if compact then 219 else 429
+  title.Size=UDim2.new(1,-reserve,0,20);subtitle.Size=UDim2.new(1,-reserve,0,16)
+  handle.Size=UDim2.new(1,compact and -171 or -376,1,0)
+ end
+ window._layout=layout;layout();self:connect(root,root:GetPropertyChangedSignal("AbsoluteSize"),layout)
+ -- Per-gesture connections: none remain on UserInputService while idle.
+ local UIS=game:GetService("UserInputService")
+ local moving,ending,focusLost
+ local function stop()
+  if moving then moving:Disconnect();moving=nil end
+  if ending then ending:Disconnect();ending=nil end
+  if focusLost then focusLost:Disconnect();focusLost=nil end
+ end
+ -- A changed viewport (orientation, Studio panel docking, resolution) must
+ -- not strand a previously dragged or resized window outside the new canvas.
+ local function clampWindow()
+  if window.Maximized then window._fillViewport();return end
+  if window.Minimized then return end
+  local area=self.canvas.AbsoluteSize
+  if area.X<=0 or area.Y<=0 then return end
+  local max=window._normalMax
+  -- Resolve the current UDim2 against the viewport; AbsoluteSize may still
+  -- reflect maximized or prior-frame geometry immediately after restoration.
+  local requested=root.Size
+  local rw=area.X*requested.X.Scale+requested.X.Offset
+  local rh=area.Y*requested.Y.Scale+requested.Y.Offset
+  local w=math.max(1,math.min(rw,max.X,area.X-16))
+  local h=math.max(1,math.min(rh,max.Y,area.Y-16))
+  if w~=rw or h~=rh then root.Size=UDim2.fromOffset(w,h) end
+  local pos=root.Position;local x=area.X*pos.X.Scale+pos.X.Offset;local y=area.Y*pos.Y.Scale+pos.Y.Offset
+  local cx=clampAxis(x,w,area.X,8);local cy=clampAxis(y,h,area.Y,8)
+  if cx~=x or cy~=y then root.Position=UDim2.fromOffset(cx,cy) end
+ end
+ window._clampWindow=clampWindow
+ clampWindow()
+ self:connect(root,self.canvas:GetPropertyChangedSignal("AbsoluteSize"),function()
+  -- A gesture captures fixed corners in the old viewport; release that
+  -- pointer before clamping to a changed viewport.
+  stop();clampWindow()
+ end)
+ local function begin(input,direction)
+  local ty=input.UserInputType;local touch=ty==Enum.UserInputType.Touch
+  if not touch and ty~=Enum.UserInputType.MouseButton1 then return end
+  if window.Minimized or window.Maximized or not root.Visible then return end
+  if moving then return end
+  stop()
+  local ix,iy=point(input);local rp=root.AbsolutePosition;local cp=self.canvas.AbsolutePosition;local rs=root.AbsoluteSize
+  local centerX=rp.X-cp.X+rs.X/2;local centerY=rp.Y-cp.Y+rs.Y/2
+  local left=rp.X-cp.X;local top=rp.Y-cp.Y
+  moving=UIS.InputChanged:Connect(function(current)
+   if (touch and current~=input) or (not touch and current.UserInputType~=Enum.UserInputType.MouseMovement) then return end
+   local x,y=point(current);local dx,dy=x-ix,y-iy
+   if direction then
+    local area=self.canvas.AbsoluteSize;local max=window._normalMax;local min=window._minimumSize
+    local sx,sy=direction[5],direction[6]
+    local fixedX=sx<0 and left+rs.X or left
+    local fixedY=sy<0 and top+rs.Y or top
+    local mx=math.max(1,math.min(max.X,sx<0 and fixedX-8 or area.X-fixedX-8))
+    local my=math.max(1,math.min(max.Y,sy<0 and fixedY-8 or area.Y-fixedY-8))
+    local nw=math.clamp(rs.X+dx*sx,math.min(min.X,mx),mx)
+    local nh=math.clamp(rs.Y+dy*sy,math.min(min.Y,my),my)
+    root.Size=UDim2.fromOffset(nw,nh)
+    root.Position=UDim2.fromOffset(fixedX+sx*nw/2,fixedY+sy*nh/2)
+   else window:MoveTo(centerX+dx,centerY+dy) end
+  end)
+  ending=UIS.InputEnded:Connect(function(current)
+   if (touch and current==input) or (not touch and current.UserInputType==Enum.UserInputType.MouseButton1) then stop() end
+  end)
+  if UIS.WindowFocusReleased then focusLost=UIS.WindowFocusReleased:Connect(stop) end
+ end
+ if opts.Draggable~=false then self:connect(root,handle.InputBegan,function(input) begin(input,nil) end) end
+ if window.Resizable then
+  for corner,grip in pairs(window.ResizeHandles) do
+   local d=corners[corner]
+   self:connect(root,grip.InputBegan,function(input) begin(input,d) end)
+  end
+ end
+ window._stopDrag=stop
+ self:connect(root,root.Destroying,stop)
+ table.insert(self._windows,window)
+ return window
+end
+function Window:AddTab(opts)
+ if type(opts)=="string" then opts={Title=opts} end
+ opts=opts or {};local ui=self.UI
+ local index=#self.Tabs+1
+ local title=opts.Title or ("Tab "..index)
+ local icon=opts.Icon or "•"
+ local b=ui:button(self.Sidebar,opts.IconName and (self.Collapsed and "" or title) or (self.Collapsed and icon or (icon.."  "..title)),{LayoutOrder=index,TextXAlignment=Enum.TextXAlignment.Left,TextSize=12,Size=UDim2.new(1,0,0,28)},"Surface")
+ local navPad=ui:pad(b,6);ui:radius(b,10)
+ local nativeIcon
+ if opts.IconName then
+  navPad.PaddingLeft=UDim.new(0,self.Collapsed and 6 or 29)
+  nativeIcon=shapeIcon(ui,b,opts.IconName,self.Collapsed and UDim2.new(.5,-8,.5,-8) or UDim2.new(0,-22,.5,-8),"Muted")
+ end
+ local indicator=ui:frame(b,{Name="ActiveIndicator",Position=UDim2.fromOffset(nativeIcon and -29 or -6,4),Size=UDim2.fromOffset(2,15),Visible=false,BackgroundTransparency=0},"Primary")
+ ui:radius(indicator,1)
+ local tab=setmetatable({Window=self,PageName=opts.Name or ("Tab"..index),Button=b,Indicator=indicator,Icon=icon,IconObject=nativeIcon,Padding=navPad,Title=title,Index=index,Build=opts.Build,Built=false},Tab)
+ self.Tabs[index]=tab
+ if nativeIcon then
+  ui:OnInteraction(b,function(hovering,focused,active)
+   paintIcon(ui,nativeIcon,if self.Selected==tab then "Primary" elseif active and (hovering or focused) then "Text" else "Muted")
+  end)
+ end
+ if self.Search then
+  self._searchItems[#self._searchItems+1]={Label=title,Value=title,Category="Workspace"}
+  if self.Search:IsOpen() then self.Search:SetOptions(self._searchItems) end
+ end
+ if self.PrebuildContainers then tab:_ensurePage() end
+ ui:connect(b,b.Activated,function() self:SelectTab(tab) end)
+ if not self.Lazy or opts.Lazy==false then tab:EnsureBuilt() end
+ if not self.Selected then self:SelectTab(tab) end
+ return tab
+end
+-- Defer even the scrolling container and its layout for untouched tabs.
+-- Content/Root accesses materialise the same page on demand.
+function Tab:_ensurePage()
+ local existing=rawget(self,"Content")
+ if existing then return existing end
+ assert(self.Window.Root,"Window was destroyed")
+ local ui=self.Window.UI
+ local page=ui:create("ScrollingFrame",self.Window.Pages,{
+  Name=self.PageName,BackgroundTransparency=1,BorderSizePixel=0,
+  Size=UDim2.fromScale(1,1),CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,
+  ScrollingDirection=Enum.ScrollingDirection.Y,ScrollBarThickness=4,
+  Visible=false,ClipsDescendants=true
+ })
+ ui:bind(page,"ScrollBarImageColor3","Border");ui:pad(page,self.Window._pagePadding or 14);ui:list(page,self.Window._pageGap or 14,false)
+ rawset(self,"Content",page);rawset(self,"Root",page)
+ return page
+end
+function Tab:EnsureBuilt()
+ if self.Built then return end
+ self:_ensurePage()
+ self.Built=true
+ if self.Build then self.Window.UI:emit(self.Build,self) end
+end
+function Tab:Add(name,options)
+ local ui=self.Window.UI
+ assert(UI._componentNames[name],"Unknown component: "..tostring(name))
+ return ui[name](ui,self.Content,options or {})
+end
+function Window:SelectTab(which)
+ local tab=which
+ if type(which)=="number" then tab=self.Tabs[which]
+ elseif type(which)=="string" then
+  tab=nil;for _,t in ipairs(self.Tabs) do if t.Title==which then tab=t;break end end
+ end
+ if not tab or tab.Window~=self then return false end
+ if self.Selected==tab then return true end
+ local ui=self.UI
+ if self.Selected then
+  self.Selected.Content.Visible=false
+  ui:bind(self.Selected.Button,"BackgroundColor3","Surface")
+  ui:bind(self.Selected.Button,"TextColor3","Muted")
+  self.Selected.Indicator.Visible=false
+  paintIcon(ui,self.Selected.IconObject,if ui._hoverStates[self.Selected.Button] and ui._hoverStates[self.Selected.Button].inside then "Text" else "Muted")
+ end
+ self.Selected=tab
+ tab.Content.Visible=true;ui:bind(tab.Button,"BackgroundColor3","ActiveBackground")
+ ui:bind(tab.Button,"TextColor3","Text")
+ tab.Indicator.Visible=not self.Collapsed
+ paintIcon(ui,tab.IconObject,"Primary")
+ if self._subtitle then self._subtitle.Text=self._subtitlePrefix..tab.Title end
+ tab:EnsureBuilt()
+ return true
+end
+function Window:SetVisible(visible)
+ if not visible then
+  if self._stopDrag then self._stopDrag() end
+  if self._stopLauncher then self._stopLauncher() end
+  if self.Search then self.Search:Close() end;if self._closeProfile then self._closeProfile() end
+ end
+ if self.Minimized then self._wasVisible=visible==true;self.Launcher.Visible=visible==true;self.Root.Visible=false
+ else self.Root.Visible=visible==true end
+end
+function Window:Destroy()
+ if not self.Root then return end
+ if self._stopDrag then self._stopDrag() end
+ if self._stopLauncher then self._stopLauncher() end
+ if self.Search then self.Search:Close() end
+ if self._closeProfile then self._closeProfile() end
+ for i,w in ipairs(self.UI._windows) do if w==self then table.remove(self.UI._windows,i);break end end
+ self.Root:Destroy();self.Tabs={};self.Selected=nil;self.Root=nil
+end
+function UI:Destroy()
+ if not self._alive then return end
+ if self._activePress then self._activePress(true) end
+ for _,w in ipairs(self._windows) do if w._stopDrag then w._stopDrag() end;if w._stopLauncher then w._stopLauncher() end end
+ self._alive=false
+ for obj,entry in pairs(self._tweens) do self._tweens[obj]=nil;entry.Tween:Cancel();entry.Tween:Destroy() end
+ self.screen:Destroy()
+ for root,scope in pairs(self._connections) do disconnectScope(scope);self._connections[root]=nil end
+ table.clear(self._bindings);table.clear(self._radiusBindings);table.clear(self._hoverStates);table.clear(self._windows);if self._hoverColorCache then table.clear(self._hoverColorCache);self._hoverColorCache=nil end
+end
+
+UI._componentNames={}
+local function register(set)
+ for name,factory in pairs(set) do
+  assert(type(factory)=="function","Invalid factory "..name)
+  assert(not UI[name],"Duplicate component "..name)
+  UI._componentNames[name]=true
+  UI[name]=function(self,parent,options) return factory(self,parent,options or {}) end
+ end
+end
+local function alias(name,target)
+ if UI[name] then return end
+ assert(UI[target],"Missing alias target: "..target)
+ UI[name]=UI[target];UI._componentNames[name]=true
+end
+function UI:GetComponents()
+ local result={}
+ for name in pairs(UI._componentNames) do table.insert(result,name) end
+ table.sort(result)
+ return result
+end
+function UI:Create(name,parent,options)
+ assert(UI._componentNames[name],"Unknown component: "..tostring(name))
+ return UI[name](self,parent,options or {})
+end
+-- Module factories are bundled below by build.py.
+
+-- ===== Controls =====
+register((function()
+-- Native Studio controls. Options and public API are in Controls.md.
+local M={}
+-- A bounded radius ladder: controls stay rounded rectangles, not pills.
+local RADIUS_BUTTON,RADIUS_INPUT,RADIUS_GROUP=8,8,10
+local input=game:GetService("UserInputService")
+local touchOnly=input.TouchEnabled and not input.MouseEnabled
+local function height(o,default) return math.max(1,type(o.Height)=="number" and o.Height or math.max(default,touchOnly and 44 or 0)) end
+local function width(o) return type(o.Width)=="number" and math.max(1,o.Width) or nil end
+local function measure(label,size)
+ local ok,bounds=pcall(function()
+  return game:GetService("TextService"):GetTextSize(label,size,Enum.Font.GothamMedium,Vector2.new(4096,60))
+ end)
+ return ok and bounds.X or (utf8.len(label) or #label)*size*.6
+end
+local function box(c,p,h)
+ return c:create("Frame",p,{Size=UDim2.new(1,0,0,h),BackgroundTransparency=1,BorderSizePixel=0})
+end
+local function at(x,y,w,h) return {Position=UDim2.new(x,0,0,y),Size=UDim2.new(w,0,0,h)} end
+local function action(c,p,s,g)
+ local b=c:button(p,tostring(s),g,"Elevated")
+ b.TextTruncate=Enum.TextTruncate.AtEnd
+ c:radius(b,RADIUS_BUTTON); c:bind(b,"TextColor3","Text");b.TextSize=g.TextSize or 13
+ local edge=c:stroke(b,"Border")
+ local function focus(mouse,selected)
+  local variant=b:GetAttribute("EtherealAppearance")
+  local engaged=b.Active and (mouse or selected)
+  -- Avoid blue outlines on every hover. Reserve accent outline for actual focus.
+  c:bind(edge,"Color",b.Active and selected and "Primary" or engaged and "InputBorder" or "Border")
+  if variant=="ghost" then edge.Transparency=b.Active and selected and 0 or 1
+  elseif variant=="primary" or variant=="default" or variant=="destructive" or variant=="danger" then edge.Transparency=b.Active and selected and 0 or 1
+  elseif variant=="outline" then edge.Transparency=0 end
+ end
+ c:OnInteraction(b,focus)
+ return b
+end
+local function handle(r)
+ return {Root=r,Destroy=function(self) self.Root:Destroy() end}
+end
+local function state(c,r,o,initial,paint,norm)
+ local h=handle(r);local v=initial
+ function h:GetValue() return v end
+ function h:SetValue(x,silent)
+  if norm then x=norm(x) end
+  if x==nil or x==v then return end
+  v=x;paint(v);if not silent then c:emit(o.OnChanged,v) end
+ end
+ paint(v);return h
+end
+-- Mount without creating tweens; animate only after a user/programmatic transition.
+local function transition(c,obj,props,duration,animate)
+ if animate and c.Tween then c:Tween(obj,props,duration)
+ else for k,v in pairs(props) do obj[k]=v end end
+end
+local function click(c,r,b,f,o)
+ b.Active=not o.Disabled; b.Selectable=not o.Disabled
+ if o.Disabled then b.TextTransparency=.5;b.BackgroundTransparency=math.max(b.BackgroundTransparency,.25) end
+ c:connect(r,b.Activated,function() if not o.Disabled and b.Active then f() end end)
+end
+local function title(c,r,s,g)
+ local t=c:text(r,tostring(s or ""),g,"Text"); t.BackgroundTransparency=1;return t
+end
+local function edit(c,p,g)
+ g.ClearTextOnFocus=false;c:font(g,Enum.Font.Gotham);g.TextSize=13;g.Text="";g.BorderSizePixel=0;g.TextXAlignment=Enum.TextXAlignment.Left
+ local t=c:create("TextBox",p,g);c:bind(t,"TextColor3","Text");c:bind(t,"BackgroundColor3","Background");c:bind(t,"PlaceholderColor3","Muted");c:radius(t,RADIUS_INPUT)
+ local inset=c:create("UIPadding",t,{PaddingLeft=UDim.new(0,8),PaddingRight=UDim.new(0,8),PaddingTop=UDim.new(0,4),PaddingBottom=UDim.new(0,4)})
+ local edge=c:stroke(t,"Border")
+ c:connect(t,t.Focused,function() c:bind(edge,"Color","Primary") end)
+ c:connect(t,t.FocusLost,function() c:bind(edge,"Color","Border") end)
+ return t
+end
+-- Form labels are optional; unlabelled controls retain compact dimensions.
+local function labeled(c,p,o,height)
+ local name=o.Title or o.Label;local desc=o.Description
+ local header=(name and 20 or 0)+(desc and 20 or 0)
+ local root=box(c,p,height+header);if width(o) then root.Size=UDim2.fromOffset(width(o),height+header) end
+ if name then title(c,root,name,{Size=UDim2.new(1,0,0,16),TextSize=12,Font=Enum.Font.GothamMedium}) end
+ if desc then c:text(root,desc,{Position=UDim2.fromOffset(0,name and 20 or 0),Size=UDim2.new(1,0,0,16),TextSize=12},"Muted") end
+ local body=box(c,root,height);body.Position=UDim2.fromOffset(0,header)
+ return root,body
+end
+-- 16px native line symbols; use the shell's existing vocabulary where available.
+local function nativeSymbol(c,p,name,token)
+ -- Delegate known shell symbols before allocating any temporary geometry.
+ if name~="plus" and name~="check" and name~="arrow-right" and name~="download" and name~="more" and name~="refresh" and name~="loading" then
+  return c:_icon(p,name=="settings" and "controls" or name,UDim2.fromOffset(0,0),token)
+ end
+ local root=c:frame(p,{Name="Icon_"..name,Size=UDim2.fromOffset(16,16),BackgroundTransparency=1,Active=false},token)
+ local function line(x1,y1,x2,y2)
+  local dx,dy=x2-x1,y2-y1;local length=math.sqrt(dx*dx+dy*dy)
+  local piece=c:frame(root,{Size=UDim2.fromOffset(length,1.5),Position=UDim2.fromOffset((x1+x2-length)/2,(y1+y2-1.5)/2),Rotation=math.deg(math.atan2(dy,dx)),Active=false},token);c:radius(piece,1)
+ end
+ if name=="plus" then line(3,8,13,8);line(8,3,8,13)
+ elseif name=="check" then line(3,8,7,12);line(7,12,13,4)
+ elseif name=="arrow-right" then line(3,8,13,8);line(13,8,9,4);line(13,8,9,12)
+ elseif name=="download" then line(8,2,8,10);line(4,7,8,11);line(8,11,12,7);line(3,11,3,14);line(3,14,13,14);line(13,14,13,11)
+ elseif name=="more" then for _,x in ipairs({3,8,13}) do local dot=c:frame(root,{Position=UDim2.fromOffset(x-1,7),Size=UDim2.fromOffset(2,2),Active=false},token);c:radius(dot,1) end
+ elseif name=="refresh" or name=="loading" then
+  local points={{8,2},{12,3},{14,7},{13,11},{10,14},{5,13},{2,10},{2,6},{4,3}}
+  for i=1,#points-1 do line(points[i][1],points[i][2],points[i+1][1],points[i+1][2]) end
+  if name=="refresh" then line(4,3,4,7);line(4,3,1,3) end
+ end
+ return root
+end
+local iconAliases={["+"]="plus",["×"]="close",["✓"]="check",["−"]="minus",["…"]="more",["›"]="chevron-right"}
+local knownIcon={plus=true,check=true,close=true,search=true,["arrow-right"]=true,download=true,settings=true,refresh=true,more=true,minus=true,["chevron-left"]=true,["chevron-right"]=true}
+local function button(c,p,o,default)
+ local size=string.lower(tostring(o.Size or "default"))
+ local variant=string.lower(tostring(o.Variant or "outline"))
+ local hgt=height(o,({xs=28,sm=32,default=36,lg=40,icon=32,["icon-xs"]=24})[size] or 36)
+ local square=size=="icon" or size=="icon-xs" or default=="×"
+ local padX=({xs=10,sm=10,default=14,lg=20})[size] or 10
+ local geometry=at(0,0,1,hgt)
+ if square then geometry.Size=UDim2.fromOffset(width(o) or hgt,hgt)
+ elseif width(o) then geometry.Size=UDim2.fromOffset(width(o),hgt) end
+ geometry.TextSize=size=="xs" and 11 or size=="lg" and 14 or 12
+ local label=tostring(o.Text or o.Title or default)
+ local iconName=type(o.Icon)=="string" and (iconAliases[o.Icon] or (knownIcon[o.Icon] and o.Icon)) or nil
+ if default=="×" and not o.Icon then iconName="close" end
+ if not iconName and square and o.Icon~=nil then label=tostring(o.Icon)
+ elseif not iconName and not square and o.Icon~=nil then label=tostring(o.Icon).."  "..label end
+ local loading=o.Loading==true;local disabled=o.Disabled==true
+ local b=action(c,p,label,geometry)
+ if size=="icon-xs" then c:radius(b,6) end
+ b:SetAttribute("EtherealAppearance",variant)
+ local bg=variant=="destructive" or variant=="danger"
+ if bg then bg="Danger" elseif variant=="secondary" then bg="Secondary"
+ elseif variant=="outline" then bg="Background"
+ elseif variant=="ghost" then bg="Surface"
+ else bg="Primary" end
+ c:bind(b,"BackgroundColor3",bg)
+ local ink=(variant=="outline" or variant=="ghost" or variant=="secondary") and "Text" or "PrimaryText"
+ c:bind(b,"TextColor3",ink)
+ local stroke=b:FindFirstChildOfClass("UIStroke")
+ if variant=="ghost" or variant=="primary" or variant=="destructive" or variant=="danger" or variant=="default" then stroke.Transparency=1 end
+ if variant=="ghost" then b.BackgroundTransparency=1 end
+ if variant=="glow" then
+  stroke.Transparency=.45
+  c:OnInteraction(b,function(mouse,selected,active)
+   local focused=active and selected;transition(c,stroke,{Transparency=focused and 0 or active and mouse and .15 or .45,Thickness=focused and 2 or 1},.16,true)
+  end)
+ end
+ if c.PressFeedback then c:PressFeedback(b) end
+ local h=handle(b);local fit=not square and width(o)==nil
+ local padding=(not square and not iconName) and c:create("UIPadding",b) or nil
+ local symbol,spinner,captionLabel,spinTween
+ local cachedLabel,cachedEstimate
+ local iconParts
+ local function stopSpin()
+  if spinTween then spinTween:Cancel();spinTween:Destroy();spinTween=nil end
+  if spinner then spinner.Rotation=0 end
+ end
+ local function createSymbol()
+  if iconName and not symbol then
+   symbol=nativeSymbol(c,b,iconName,ink);iconParts={}
+   for _,part in ipairs(symbol:GetDescendants()) do
+    if part:IsA("UIStroke") then table.insert(iconParts,{Part=part,Property="Transparency",Alpha=part.Transparency or 0})
+    elseif part:IsA("GuiObject") then table.insert(iconParts,{Part=part,Property="BackgroundTransparency",Alpha=part.BackgroundTransparency}) end
+   end
+  end
+  if loading and not spinner then
+   spinner=nativeSymbol(c,b,"loading",ink);spinner.Name="LoadingIndicator";c:connect(b,b.Destroying,stopSpin)
+  end
+  if (iconName or loading) and not square and not captionLabel then
+   captionLabel=c:text(b,"",{Name="ButtonCaption",Size=UDim2.fromOffset(1,hgt),TextSize=geometry.TextSize,Font=Enum.Font.GothamMedium,TextXAlignment=Enum.TextXAlignment.Center,Active=false},ink)
+  end
+ end
+ local function layout()
+  local iconVisible=iconName~=nil or loading
+  local estimate=0
+  if not square then
+   if cachedLabel~=label then cachedLabel=label;cachedEstimate=math.ceil(measure(label,geometry.TextSize)) end
+   estimate=cachedEstimate
+  end
+  local iconBudget=iconVisible and 24 or 0
+  local desired=math.max(hgt,estimate+2*padX+iconBudget)
+  local available=p:IsA("GuiObject") and p.AbsoluteSize.X or desired
+  local inset=p:FindFirstChildOfClass("UIPadding")
+  if inset and available>0 then available=math.max(1,available*(1-inset.PaddingLeft.Scale-inset.PaddingRight.Scale)-inset.PaddingLeft.Offset-inset.PaddingRight.Offset) end
+  if fit then b.Size=UDim2.fromOffset(available>0 and math.min(desired,available) or desired,hgt) end
+  local bw=math.max(1,b.Size.X.Offset)
+  if b.Size.X.Scale~=0 then bw=math.max(1,b.AbsoluteSize.X) end
+  if iconVisible then
+   local captionWidth=square and 0 or math.max(0,math.min(estimate,bw-2*padX-iconBudget))
+   local start=(bw-captionWidth-(square and 16 or iconBudget))/2
+   if symbol then symbol.Size=UDim2.fromOffset(16,16);symbol.Position=UDim2.fromOffset(start,(hgt-16)/2) end
+   if spinner then spinner.Position=UDim2.fromOffset(start,(hgt-16)/2) end
+   if captionLabel then captionLabel.Size=UDim2.fromOffset(captionWidth,hgt);captionLabel.Position=UDim2.fromOffset(start+iconBudget,0) end
+  end
+ end
+ if fit and p:IsA("GuiObject") then c:connect(b,p:GetPropertyChangedSignal("AbsoluteSize"),layout) end
+ local function update()
+  createSymbol()
+  if symbol then symbol.Visible=not loading end
+  if spinner then spinner.Visible=loading end
+  if captionLabel then captionLabel.Text=label;captionLabel.Visible=loading or iconName~=nil;captionLabel.TextTransparency=(disabled or loading) and .5 or 0 end
+  b.Text=(iconName or loading) and "" or label
+  if padding then padding.PaddingLeft=UDim.new(0,loading and 0 or padX);padding.PaddingRight=padding.PaddingLeft end
+  b.Active=not (disabled or loading);b.Selectable=b.Active
+  b.TextTransparency=(disabled or loading) and .5 or 0
+  b.BackgroundTransparency=variant=="ghost" and 1 or ((disabled or loading) and .5 or 0)
+  if iconParts then
+   for _,piece in ipairs(iconParts) do
+    local alpha=disabled and math.max(piece.Alpha,.5) or piece.Alpha
+    if piece.Part[piece.Property]~=alpha then piece.Part[piece.Property]=alpha end
+   end
+  end
+  if not loading then stopSpin()
+  elseif spinner and not spinTween and not c.ReducedMotion then
+   spinTween=game:GetService("TweenService"):Create(spinner,TweenInfo.new(.8,Enum.EasingStyle.Linear,Enum.EasingDirection.InOut,-1),{Rotation=360});spinTween:Play()
+  end
+  layout()
+ end
+ function h:SetLoading(v) v=v==true;if v~=loading then loading=v;update() end end
+ function h:SetDisabled(v) v=v==true;if v~=disabled then disabled=v;update() end end
+ function h:SetText(v) v=tostring(v);if v~=label then label=v;update() end end
+ function h:IsLoading() return loading end
+ c:connect(b,b.Activated,function() if not disabled and not loading and b.Active then c:emit(o.OnClick) end end)
+ update();return h
+end
+function M.Button(c,p,o) return button(c,p,o,"Button") end
+function M.IconButton(c,p,o)
+ local options=table.clone(o);options.Size=options.Size or "icon";options.Variant=options.Variant or "outline"
+ return button(c,p,options,o.Icon or "•")
+end
+function M.CloseButton(c,p,o)
+ local options=table.clone(o);options.Size=options.Size=="sm" and "icon-xs" or options.Size or "icon";options.Variant=options.Variant or "ghost"
+ return button(c,p,options,"×")
+end
+local function toggle(c,p,o,switch)
+ local desc=o.Description;local height=height(o,desc and 44 or 30)
+ local r=box(c,p,height);local geometry=at(0,0,1,height);geometry.NoHover=true;local b=action(c,r,"",geometry)
+ b.BackgroundTransparency=1;b.Text="";b.AutoButtonColor=false
+ local edge=b:FindFirstChildOfClass("UIStroke");edge.Transparency=1
+ local name=tostring(o.Title or o.Text or "")
+ local label=title(c,b,name,{Position=UDim2.fromOffset(8,0),Size=UDim2.new(1,-60,0,desc and height/2 or height),TextSize=12,Font=Enum.Font.GothamMedium,TextXAlignment=Enum.TextXAlignment.Left})
+ if desc then c:text(b,desc,{Position=UDim2.fromOffset(8,height/2),Size=UDim2.new(1,-60,0,height/2),TextSize=12},"Muted") end
+ local w=switch and 36 or 18;local ht=switch and 20 or 18
+ local track=c:frame(b,{Size=UDim2.fromOffset(w,ht),Position=UDim2.new(1,-w-8,.5,-ht/2)},"Elevated");c:radius(track,switch and 10 or 5);local trackEdge=c:stroke(track,"Border")
+ local mark
+ if switch then mark=c:frame(track,{Size=UDim2.fromOffset(14,14)},"PrimaryText");c:radius(mark,7)
+ else mark=title(c,track,"✓",{Size=UDim2.fromScale(1,1),TextSize=13,Font=Enum.Font.GothamMedium,TextXAlignment=Enum.TextXAlignment.Center});c:bind(mark,"TextColor3","PrimaryText") end
+ if o.Disabled then label.TextTransparency=.5;track.BackgroundTransparency=.5 end
+ local first=true
+ local h=state(c,r,o,o.Value==true,function(v)
+  c:bind(track,"BackgroundColor3",v and "Primary" or "Elevated")
+  c:bind(trackEdge,"Color",v and "Primary" or "Border")
+  if switch then transition(c,mark,{Position=UDim2.fromOffset(v and 19 or 3,3)},.17,not first);c:bind(mark,"BackgroundColor3",v and "PrimaryText" or "Muted")
+  else mark.Visible=v end
+  first=false
+ end,function(v) return v==true end)
+ c:OnInteraction(b,function(_,focused,active)
+  edge.Transparency=active and focused and .15 or 1
+ end)
+ click(c,r,b,function() h:SetValue(not h:GetValue()) end,o);return h
+end
+function M.Checkbox(c,p,o) return toggle(c,p,o,false) end
+function M.Switch(c,p,o) return toggle(c,p,o,true) end
+local function choices(c,p,o,vertical,commands)
+ local options=o.Options or {};local n=#options;local rowHeight=height(o,30);local r=box(c,p,vertical and math.max(n*(rowHeight+4),1) or rowHeight);local items={};local keys={};local blocked={};local h
+ local indicator;local first=true;local radioDots={}
+ if not vertical and not commands and n>0 then
+  r.BackgroundTransparency=0;c:bind(r,"BackgroundColor3","Elevated");c:radius(r,RADIUS_GROUP);c:stroke(r,"Border")
+  indicator=c:frame(r,{Position=UDim2.fromOffset(3,3),Size=UDim2.new(1/n,-6,0,rowHeight-6),ZIndex=r.ZIndex+1,Active=false},"Secondary");c:radius(indicator,7);c:stroke(indicator,"Border")
+ end
+ for i,item in ipairs(options) do
+  local key=item;local text=tostring(item);local cb
+  if type(item)=="table" then key=item.Value;if key==nil then key=item.Label or item.Text end;text=item.Label or item.Text or tostring(key);cb=item.OnClick end
+  blocked[i]=o.Disabled or (type(item)=="table" and item.Disabled==true);keys[i]=key;local g=vertical and at(0,(i-1)*(rowHeight+4),1,rowHeight) or at((i-1)/n,0,1/n,rowHeight)
+  g.Size=g.Size-UDim2.fromOffset(vertical and 0 or 4,0);if indicator or (vertical and not commands) then g.NoHover=true end;local b=action(c,r,text,g);items[i]=b
+  if indicator then b.BackgroundTransparency=1;b.AutoButtonColor=false;b.ZIndex=indicator.ZIndex+1
+   local edge=b:FindFirstChildOfClass("UIStroke");edge.Transparency=1
+   c:OnInteraction(b,function(hovered,focused,active)
+    edge.Transparency=active and not blocked[i] and (focused and .15 or hovered and .75 or 1) or 1
+   end)
+  elseif vertical and not commands then
+   b.Text="";b.BackgroundTransparency=1;b.AutoButtonColor=false;b:FindFirstChildOfClass("UIStroke").Transparency=1
+   b:SetAttribute("EtherealAppearance","ghost")
+   -- Core owns the neutral hover shade; radio labels need their own state color.
+   c:OnInteraction(b,function(hovered,focused,active)
+    b.BackgroundTransparency=active and (hovered or focused) and .5 or 1
+   end)
+   local ring=c:frame(b,{Size=UDim2.fromOffset(16,16),Position=UDim2.fromOffset(8,(rowHeight-16)/2),Active=false},"Background");c:radius(ring,8);local edge=c:stroke(ring,"Border")
+   local dot=c:frame(ring,{Size=UDim2.fromOffset(8,8),Position=UDim2.fromOffset(4,4),Active=false},"Primary");c:radius(dot,4)
+   local label=title(c,b,text,{Position=UDim2.fromOffset(32,0),Size=UDim2.new(1,-40,1,0),TextSize=13})
+   radioDots[i]={Dot=dot,Edge=edge,Label=label};if blocked[i] then label.TextTransparency=.5 end
+  end
+  click(c,r,b,function() if commands then c:emit(cb,key);c:emit(o.OnClick,key) else h:SetValue(key) end end,{Disabled=blocked[i]})
+ end
+ local initial=o.Value;local selected=table.find(keys,initial)
+ if not selected or (blocked[selected] and not o.Disabled) then
+  initial=nil
+  for i,k in ipairs(keys) do if not blocked[i] or o.Disabled then initial=k;break end end
+ end
+ h=state(c,r,o,initial,function(v)
+  if not commands then
+   for i,b in ipairs(items) do
+    local radio=radioDots[i]
+    if radio then
+     radio.Dot.Visible=keys[i]==v;c:bind(radio.Edge,"Color",keys[i]==v and "Primary" or "Border");c:bind(radio.Label,"TextColor3",keys[i]==v and "Text" or "Muted")
+    else
+     if not indicator then c:bind(b,"BackgroundColor3",keys[i]==v and "Primary" or "Elevated") end
+     c:bind(b,"TextColor3",keys[i]==v and (indicator and "Text" or "PrimaryText") or "Muted")
+    end
+   end
+   if indicator then local i=table.find(keys,v);if i then transition(c,indicator,{Position=UDim2.new((i-1)/n,3,0,3)},.18,not first) end end
+  end
+  first=false
+ end,function(v) local i=table.find(keys,v);if i and (not blocked[i] or o.Disabled) then return v end end);return h
+end
+function M.RadioGroup(c,p,o) return choices(c,p,o,true,false) end
+function M.SegmentedControl(c,p,o) return choices(c,p,o,false,false) end
+function M.ButtonGroup(c,p,o) return choices(c,p,o,false,true) end
+local function field(c,p,o,kind)
+ local height=height(o,kind=="multi" and 88 or 30);local r,body=labeled(c,p,o,height);local pw=kind=="password";local t=edit(c,body,at(0,0,1,height));local controlWidth=touchOnly and 54 or 48
+ if pw then t.Size=UDim2.new(1,-controlWidth-4,0,height) end
+ t.PlaceholderText=o.Placeholder or "";if o.Disabled then t.TextTransparency=.5 end;t.TextEditable=not o.Disabled;t.MultiLine=kind=="multi";t.TextWrapped=t.MultiLine;if t.MultiLine then t.TextYAlignment=Enum.TextYAlignment.Top end
+ local masked;local revealed=false
+ if pw then
+  t.TextTransparency=1;masked=title(c,body,"",{Position=UDim2.fromOffset(8,0),Size=UDim2.new(1,-controlWidth-20,0,height),TextSize=13});masked.Active=false
+  local b=action(c,body,"Show",{Position=UDim2.new(1,-controlWidth,0,0),Size=UDim2.fromOffset(controlWidth,height)})
+  local function layout()
+   local outer=body.AbsoluteSize.X;local w=outer>0 and math.min(controlWidth,math.max(0,outer-32)) or controlWidth
+   b.Position=UDim2.new(1,-w,0,0);b.Size=UDim2.fromOffset(w,height)
+   t.Size=UDim2.new(1,-w-4,0,height);masked.Size=UDim2.new(1,-w-20,0,height)
+  end
+  c:connect(r,body:GetPropertyChangedSignal("AbsoluteSize"),layout);layout()
+  click(c,r,b,function() revealed=not revealed;t.TextTransparency=revealed and 0 or 1;masked.Visible=not revealed;b.Text=revealed and "Hide" or "Show" end,o)
+ end
+ local function norm(s) s=tostring(s);if kind=="otp" then s=s:gsub("%D",""):sub(1,math.clamp(math.floor(o.Length or 6),1,32)) end;return s end
+ local function paint(v) if t.Text~=v then t.Text=v end;if masked then masked.Text=v=="" and t.PlaceholderText or string.rep("•",utf8.len(v) or #v) end end
+ local h=state(c,r,o,norm(o.Value or ""),paint,norm);h.Input=t
+ c:connect(r,t:GetPropertyChangedSignal("Text"),function() local v=norm(t.Text);if t.Text~=v then t.Text=v end;h:SetValue(v) end)
+ c:connect(r,t.FocusLost,function(entered) if entered and not o.Disabled then c:emit(o.OnSubmit,h:GetValue()) end end);return h
+end
+function M.Input(c,p,o) return field(c,p,o,"single") end
+function M.Textarea(c,p,o) return field(c,p,o,"multi") end
+function M.PasswordInput(c,p,o) return field(c,p,o,"password") end
+function M.OTPInput(c,p,o) return field(c,p,o,"otp") end
+local function bounds(o)
+ local lo=o.Min or 0;local hi=math.max(lo,o.Max or 100);local step=math.max(.000001,o.Step or 1)
+ return lo,hi,step,function(x) x=tonumber(x);if not x or x~=x or math.abs(x)==math.huge then return nil end;return math.clamp(lo+math.round((x-lo)/step)*step,lo,hi) end
+end
+function M.NumberInput(c,p,o)
+ local lo,_,s,norm=bounds(o);local hgt=height(o,30);local r,body=labeled(c,p,o,hgt)
+ local a=action(c,body,"−",{Size=UDim2.fromOffset(hgt,hgt)})
+ local t=edit(c,body,{Position=UDim2.fromOffset(hgt+4,0),Size=UDim2.new(1,-2*hgt-8,0,hgt)})
+ local b=action(c,body,"+",{Position=UDim2.new(1,-hgt,0,0),Size=UDim2.fromOffset(hgt,hgt)})
+ t.TextEditable=not o.Disabled;t.TextXAlignment=Enum.TextXAlignment.Center
+ -- Shrink the step controls first rather than overlap the numeric field in narrow panels.
+ local function layout()
+  local w=body.AbsoluteSize.X
+  local stepWidth=w>0 and math.min(hgt,math.max(0,(w-40)/2-4)) or hgt
+  a.Size=UDim2.fromOffset(stepWidth,hgt)
+  t.Position=UDim2.fromOffset(stepWidth+4,0);t.Size=UDim2.new(1,-2*stepWidth-8,0,hgt)
+  b.Position=UDim2.new(1,-stepWidth,0,0);b.Size=a.Size
+ end
+ c:connect(r,body:GetPropertyChangedSignal("AbsoluteSize"),layout);layout()
+ local h=state(c,r,o,norm(o.Value or lo) or lo,function(v) t.Text=tostring(v) end,norm);h.Input=t
+ click(c,r,a,function() h:SetValue(h:GetValue()-s) end,o);click(c,r,b,function() h:SetValue(h:GetValue()+s) end,o);c:connect(r,t.FocusLost,function() if not o.Disabled then h:SetValue(t.Text) end;t.Text=tostring(h:GetValue()) end);return h
+end
+function M.Slider(c,p,o)
+ local lo,hi,s,norm=bounds(o);local railHeight=height(o,27);local header=o.Description and 35 or 19;local r=box(c,p,header+railHeight)
+ local cap=title(c,r,o.Title or "Value",{Size=UDim2.new(.65,0,0,18),TextSize=12,Font=Enum.Font.GothamMedium})
+ local valueLabel=c:text(r,"",{Position=UDim2.fromScale(.65,0),Size=UDim2.new(.35,0,0,18),TextXAlignment=Enum.TextXAlignment.Right,TextSize=12},"Muted")
+ if o.Description then c:text(r,o.Description,{Position=UDim2.fromOffset(0,17),Size=UDim2.new(1,0,0,15),TextSize=11},"Muted") end
+ local geometry=at(0,header,1,railHeight);geometry.NoHover=true
+ local rail=action(c,r,"",geometry);rail.BackgroundTransparency=1;rail.AutoButtonColor=false;rail.Active=not o.Disabled;rail.Selectable=not o.Disabled
+ local railEdge=rail:FindFirstChildOfClass("UIStroke");railEdge.Transparency=1
+ c:OnInteraction(rail,function(_,focused,active)
+  railEdge.Transparency=active and focused and .15 or 1
+ end)
+ local track=c:frame(rail,{Size=UDim2.new(1,-16,0,6),Position=UDim2.fromOffset(8,(railHeight-6)/2),Active=false},"Elevated");c:radius(track,3)
+ local fill=c:frame(track,{Size=UDim2.fromScale(0,1),Active=false},"Primary");c:radius(fill,3)
+ local knob=c:frame(track,{AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(16,16),Position=UDim2.fromScale(0,.5),Active=false,ZIndex=track.ZIndex+1},"Text");c:radius(knob,8);c:stroke(knob,"Primary")
+ local first=true;local dragging=false
+ local h=state(c,r,o,norm(o.Value or lo) or lo,function(v)
+  valueLabel.Text=string.format("%.6g",v)..(o.Suffix or "")
+  local t=hi==lo and 0 or (v-lo)/(hi-lo);local animate=not first and not dragging
+  transition(c,fill,{Size=UDim2.fromScale(t,1)},.12,animate)
+  transition(c,knob,{Position=UDim2.fromScale(t,.5)},.12,animate)
+  first=false
+ end,norm)
+ local function seek(x) h:SetValue(lo+math.clamp((x-track.AbsolutePosition.X)/math.max(1,track.AbsoluteSize.X),0,1)*(hi-lo)) end
+ local input=game:GetService("UserInputService");local moving,ending,focusLost,keyInput;local scrollParent,scrollWas
+ local function stop()
+  dragging=false
+  if moving then moving:Disconnect();moving=nil end
+  if ending then ending:Disconnect();ending=nil end
+  if focusLost then focusLost:Disconnect();focusLost=nil end
+  if scrollParent then if scrollParent.Parent then scrollParent.ScrollingEnabled=scrollWas end;scrollParent=nil;scrollWas=nil end
+ end
+ c:connect(r,rail.InputBegan,function(e)
+  if o.Disabled then return end;local touch=e.UserInputType==Enum.UserInputType.Touch;if not touch and e.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+  stop();dragging=true
+  if touch then
+   local ancestor=r.Parent
+   while ancestor do
+    if ancestor:IsA("ScrollingFrame") then scrollParent=ancestor;scrollWas=ancestor.ScrollingEnabled;ancestor.ScrollingEnabled=false;break end
+    ancestor=ancestor.Parent
+   end
+  end
+  -- Finish any discrete keyboard/programmatic motion before direct pointer tracking.
+  if c.Tween then
+   local current=hi==lo and 0 or (h:GetValue()-lo)/(hi-lo)
+   c:Tween(fill,{Size=UDim2.fromScale(current,1)},0)
+   c:Tween(knob,{Position=UDim2.fromScale(current,.5)},0)
+  end
+  seek(e.Position.X)
+  moving=input.InputChanged:Connect(function(k) if k==e or (not touch and k.UserInputType==Enum.UserInputType.MouseMovement) then seek(k.Position.X) end end)
+  ending=input.InputEnded:Connect(function(k) if k==e or (not touch and k.UserInputType==Enum.UserInputType.MouseButton1) then stop() end end)
+  if input.WindowFocusReleased then focusLost=input.WindowFocusReleased:Connect(stop) end
+ end)
+ local function stopKeys() if keyInput then keyInput:Disconnect();keyInput=nil end end
+ c:connect(r,rail.SelectionGained,function()
+  if o.Disabled or keyInput then return end
+  keyInput=input.InputBegan:Connect(function(e)
+   if not rail.Active then return end
+   local key=e.KeyCode
+   if key==Enum.KeyCode.Left or key==Enum.KeyCode.DPadLeft then h:SetValue(h:GetValue()-s)
+   elseif key==Enum.KeyCode.Right or key==Enum.KeyCode.DPadRight then h:SetValue(h:GetValue()+s)
+   elseif key==Enum.KeyCode.Home then h:SetValue(lo)
+   elseif key==Enum.KeyCode.End then h:SetValue(hi) end
+  end)
+ end)
+ c:connect(r,rail.SelectionLost,stopKeys)
+ c:connect(r,r.Destroying,function() stop();stopKeys() end)
+ return h
+end
+function M.Rating(c,p,o)
+ local n=math.clamp(math.floor(o.Max or 5),1,20);local rowHeight=height(o,30);local r=box(c,p,rowHeight)
+ local buttons,faces={},{};local h
+ local half=o.Half==true or o.AllowHalf==true or o.Step==.5
+ local readonly=o.ReadOnly==true or o.Disabled==true
+ local glyphSize=({sm=14,lg=24})[string.lower(tostring(o.Size or "md"))] or 16
+ local function draw(v)
+  for i,f in ipairs(faces) do
+   local amount=math.clamp(v-(i-1),0,1)
+   f.Fill.Visible=amount>0;f.Fill.Size=UDim2.fromOffset(glyphSize*amount,glyphSize)
+   c:bind(f.Outline,"TextColor3",amount>0 and "Warning" or "Subtle")
+  end
+ end
+ local function pick(i,b,e)
+  local v=i
+  if half and e and (e.UserInputType==Enum.UserInputType.MouseButton1 or e.UserInputType==Enum.UserInputType.Touch) then
+   if e.Position.X<b.AbsolutePosition.X+b.AbsoluteSize.X/2 then v=i-.5 end
+  end
+  return v
+ end
+ for i=1,n do
+  local b=action(c,r,"",at((i-1)/n,0,1/n,rowHeight));b.BackgroundTransparency=1;b:SetAttribute("EtherealAppearance","ghost");b:FindFirstChildOfClass("UIStroke").Transparency=1
+  buttons[i]=b
+  local cell=c:frame(b,{Position=UDim2.new(.5,-glyphSize/2,.5,-glyphSize/2),Size=UDim2.fromOffset(glyphSize,glyphSize),BackgroundTransparency=1,Active=false},"Surface")
+  local outline=c:text(cell,"☆",{Size=UDim2.fromScale(1,1),TextSize=glyphSize,TextXAlignment=Enum.TextXAlignment.Center,Active=false},"Subtle")
+  local clip=c:frame(cell,{Size=UDim2.fromOffset(glyphSize,glyphSize),ClipsDescendants=true,BackgroundTransparency=1,Active=false},"Surface")
+  c:text(clip,"★",{Size=UDim2.fromOffset(glyphSize,glyphSize),TextSize=glyphSize,TextXAlignment=Enum.TextXAlignment.Center,Active=false},"Warning")
+  faces[i]={Outline=outline,Fill=clip}
+  b.Active=not readonly;b.Selectable=not readonly
+  if o.Disabled then outline.TextTransparency=.5;clip:FindFirstChildOfClass("TextLabel").TextTransparency=.5 end
+  c:connect(b,b.Activated,function(e) if not readonly and b.Active then h:SetValue(pick(i,b,e)) end end)
+  c:OnInteraction(b,function(mouse,_,active) if h and active and mouse then draw(i) elseif h then draw(h:GetValue()) end end)
+  if half then c:connect(b,b.InputChanged,function(e)
+   if h and b.Active and e.UserInputType==Enum.UserInputType.MouseMovement then
+    draw(e.Position.X<b.AbsolutePosition.X+b.AbsoluteSize.X/2 and i-.5 or i)
+   end
+  end) end
+ end
+ local lastWidth
+ local function layout()
+  local w=r.AbsoluteSize.X;if w==lastWidth then return end;lastWidth=w
+  local target=touchOnly and 44 or math.max(24,glyphSize+4)
+  local columns=math.min(n,w>0 and math.max(1,math.floor((w+4)/(target+4))) or n)
+  local rows=math.ceil(n/columns)
+  for i,b in ipairs(buttons) do
+   local index=i-1;local x=index%columns;local y=math.floor(index/columns)
+   b.Position=UDim2.new(x/columns,4*x/columns,0,y*(rowHeight+4));b.Size=UDim2.new(1/columns,-4*(columns-1)/columns,0,rowHeight)
+  end
+  r.Size=UDim2.new(r.Size.X.Scale,r.Size.X.Offset,0,rows*rowHeight+(rows-1)*4)
+ end
+ c:connect(r,r:GetPropertyChangedSignal("AbsoluteSize"),layout);layout()
+ local function norm(x)
+  local num=tonumber(x);if not num or num~=num or math.abs(num)==math.huge then return nil end
+  local scale=half and 2 or 1;return math.clamp(math.round(num*scale)/scale,0,n)
+ end
+ h=state(c,r,o,norm(o.Value or 0) or 0,draw,norm);h.Buttons=buttons
+ return h
+end
+function M.TagInput(c,p,o)
+ local chipHeight=touchOnly and 44 or 30;local stripHeight=chipHeight+4;local fieldHeight=touchOnly and 44 or 34;local fieldY=stripHeight+4;local r=box(c,p,fieldY+fieldHeight+2);local strip=c:create("ScrollingFrame",r,{Size=UDim2.new(1,0,0,stripHeight),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=2,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.X,ScrollingDirection=Enum.ScrollingDirection.X});c:list(strip,4,true)
+ local t=edit(c,r,at(0,fieldY,1,fieldHeight));t.PlaceholderText=o.Placeholder or "Add tag";t.TextEditable=not o.Disabled
+ local b=action(c,r,"Add",{Position=UDim2.new(1,-52,0,fieldY),Size=UDim2.fromOffset(52,fieldHeight)})
+ local lastWidth
+ local function layout()
+  local w=r.AbsoluteSize.X;if w==lastWidth then return end;lastWidth=w
+  local bw=w>0 and math.min(touchOnly and 56 or 52,math.max(0,w-36)) or 52
+  b.Size=UDim2.fromOffset(bw,fieldHeight);b.Position=UDim2.new(1,-bw,0,fieldY)
+  t.Size=UDim2.new(1,-bw-4,0,fieldHeight)
+ end
+ c:connect(r,r:GetPropertyChangedSignal("AbsoluteSize"),layout);layout()
+ local h=handle(r);local tags={};local rendered={}
+ local metrics=game:GetService("TextService")
+ local function chipWidth(text)
+  local ok,size=pcall(function() return metrics:GetTextSize(text,12,Enum.Font.GothamMedium,Vector2.new(1000,40)) end)
+  local width=ok and size.X or (utf8.len(text) or #text)*7
+  return math.clamp(math.ceil(width)+18,50,240)
+ end
+ local function draw()
+  for _,kid in ipairs(rendered) do kid:Destroy() end;table.clear(rendered)
+  for i,s in ipairs(tags) do
+   local k=action(c,strip,"",{Size=UDim2.fromOffset(chipWidth(s.."  ×"),chipHeight),LayoutOrder=i,TextSize=12})
+   title(c,k,s,{Position=UDim2.fromOffset(8,0),Size=UDim2.new(1,-30,1,0),TextSize=12,Active=false})
+   title(c,k,"×",{Position=UDim2.new(1,-22,0,0),Size=UDim2.fromOffset(14,chipHeight),TextSize=14,TextXAlignment=Enum.TextXAlignment.Center,Active=false})
+   table.insert(rendered,k);click(c,k,k,function() h:RemoveTag(s) end,o)
+  end
+ end
+ function h:GetValue() return table.clone(tags) end
+ function h:SetValue(v,silent) if type(v)~="table" then return end;tags={};for _,x in ipairs(v) do if type(x)=="string" and x~="" and not table.find(tags,x) then table.insert(tags,x) end end;draw();if not silent then c:emit(o.OnChanged,self:GetValue()) end end
+ function h:AddTag(s) s=tostring(s):match("^%s*(.-)%s*$");if s~="" and not table.find(tags,s) then table.insert(tags,s);draw();c:emit(o.OnChanged,self:GetValue()) end end
+ function h:RemoveTag(s) local i=table.find(tags,s);if i then table.remove(tags,i);draw();c:emit(o.OnChanged,self:GetValue()) end end
+ local function add() if o.Disabled then return end;h:AddTag(t.Text);t.Text="" end;click(c,r,b,add,o);c:connect(r,t.FocusLost,function(enter) if enter and not o.Disabled then add() end end);h:SetValue(o.Value or {},true);return h
+end
+function M.FormField(c,p,o)
+ local hgt=o.Height or 36;local r=box(c,p,hgt+51);title(c,r,(o.Title or "Field")..(o.Required and " *" or ""),at(0,0,1,21))
+ local host=box(c,r,hgt);host.Position=UDim2.fromOffset(0,23);local note=title(c,r,o.Error or o.Description or "",at(0,hgt+25,1,22))
+ c:bind(note,"TextColor3",o.Error and "Danger" or "Muted");local h=handle(r);h.Content=host
+ function h:SetError(err) note.Text=err or o.Description or "";c:bind(note,"TextColor3",err and "Danger" or "Muted") end;return h
+end
+local function hsvRGB(h,s,v)
+ h=h%1;s=math.clamp(s,0,1);v=math.clamp(v,0,1)
+ if Color3.fromHSV then return Color3.fromHSV(h,s,v) end
+ local x=h*6;local i=math.floor(x);local f=x-i
+ local p,q,t=v*(1-s),v*(1-s*f),v*(1-s*(1-f))
+ local colors={{v,t,p},{q,v,p},{p,v,t},{p,q,v},{t,p,v},{v,p,q}}
+ local rgb=colors[i+1];return Color3.fromRGB(math.round(rgb[1]*255),math.round(rgb[2]*255),math.round(rgb[3]*255))
+end
+local function rgbHSV(col)
+ if col.ToHSV then return col:ToHSV() end
+ local r,g,b=col.R,col.G,col.B;local hi,lo=math.max(r,g,b),math.min(r,g,b)
+ local d=hi-lo;local h=0
+ if d>0 then
+  if hi==r then h=((g-b)/d)%6 elseif hi==g then h=(b-r)/d+2 else h=(r-g)/d+4 end
+  h=h/6
+ end
+ return h,hi==0 and 0 or d/hi,hi
+end
+function M.ColorPicker(c,p,o)
+ local fieldHeight=touchOnly and 44 or 36;local swatchHeight=touchOnly and 44 or 26
+ local r=box(c,p,fieldHeight+8);local sw=c:create("Frame",r,at(0,0,.20,fieldHeight));sw.BorderSizePixel=0;c:radius(sw,RADIUS_INPUT);c:stroke(sw,"Border")
+ local t=edit(c,r,at(.22,0,.78,fieldHeight));t.TextEditable=not o.Disabled
+ local function norm(v) if typeof(v)=="Color3" then return v end;if type(v)=="string" and v:match("^#?%x%x%x%x%x%x$") then return Color3.fromHex((v:gsub("#",""))) end;return nil end
+ local value=norm(o.Value) or Color3.fromRGB(37,99,235)
+ local hue,sat,val=rgbHSV(value)
+ local h=handle(r);h.Input=t
+ local spectrum,hueRail,svMarker,hueMarker
+ local swatchY=fieldHeight+8
+ local function paint()
+  sw.BackgroundColor3=value;t.Text="#"..value:ToHex():upper()
+  if spectrum then spectrum.BackgroundColor3=hsvRGB(hue,1,1);svMarker.Position=UDim2.fromScale(sat,1-val);hueMarker.Position=UDim2.fromScale(hue,.5) end
+ end
+ function h:GetValue() return value end
+ function h:GetHSV() return hue,sat,val end
+ local function setColor(col,silent,preserveHSV)
+  if not col then return false end
+  local changed=col:ToHex()~=value:ToHex()
+  value=col
+  if not preserveHSV then local nh,ns,nv=rgbHSV(col);if ns>0 then hue=nh end;sat,val=ns,nv end
+  paint();if changed and not silent then c:emit(o.OnChanged,value) end;return changed
+ end
+ function h:SetValue(v,silent) return setColor(norm(v),silent,false) end
+ function h:SetHSV(hh,ss,vv,silent)
+  if type(hh)~="number" or type(ss)~="number" or type(vv)~="number" or hh~=hh or ss~=ss or vv~=vv or math.abs(hh)==math.huge or math.abs(ss)==math.huge or math.abs(vv)==math.huge then return false end
+  hue,sat,val=math.clamp(hh,0,1),math.clamp(ss,0,1),math.clamp(vv,0,1)
+  return setColor(hsvRGB(hue,sat,val),silent,true)
+ end
+ c:connect(r,t.FocusLost,function() if not o.Disabled then h:SetValue(t.Text) end;t.Text="#"..value:ToHex():upper() end)
+ if o.Spectrum~=false then
+  local start=swatchY;local planeHeight=touchOnly and 124 or 108;local railHeight=touchOnly and 44 or 24
+  spectrum=c:create("TextButton",r,{Name="SaturationValue",Text="",Position=UDim2.fromOffset(4,start),Size=UDim2.new(1,-8,0,planeHeight),AutoButtonColor=false,BorderSizePixel=0,Active=not o.Disabled,Selectable=not o.Disabled})
+  c:radius(spectrum,RADIUS_INPUT)
+  local white=c:create("Frame",spectrum,{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,Active=false});c:radius(white,RADIUS_INPUT)
+  local black=c:create("Frame",spectrum,{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(0,0,0),BorderSizePixel=0,Active=false});c:radius(black,RADIUS_INPUT)
+  -- Fixed sequences are created once; pointer updates only the base hue and marker positions.
+  if NumberSequence and NumberSequenceKeypoint then
+   c:create("UIGradient",white,{Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0),NumberSequenceKeypoint.new(1,1)})})
+   c:create("UIGradient",black,{Rotation=90,Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(1,0)})})
+  else white.BackgroundTransparency=.65;black.BackgroundTransparency=.65 end
+  svMarker=c:create("Frame",spectrum,{Name="SVMarker",AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(14,14),BackgroundTransparency=1,BorderSizePixel=0,Active=false,ZIndex=5});c:radius(svMarker,7)
+  local svEdge=c:stroke(svMarker,"Text");svEdge.Thickness=2
+  local railY=start+planeHeight+8
+  hueRail=c:create("TextButton",r,{Name="Hue",Text="",Position=UDim2.fromOffset(4,railY),Size=UDim2.new(1,-8,0,railHeight),BackgroundTransparency=1,AutoButtonColor=false,BorderSizePixel=0,Active=not o.Disabled,Selectable=not o.Disabled})
+  local track=c:create("Frame",hueRail,{Position=UDim2.new(0,0,.5,-6),Size=UDim2.new(1,0,0,12),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,Active=false});c:radius(track,6)
+  if ColorSequence and ColorSequenceKeypoint then
+   local keys={};for i=0,6 do keys[#keys+1]=ColorSequenceKeypoint.new(i/6,hsvRGB(i/6,1,1)) end
+   c:create("UIGradient",track,{Color=ColorSequence.new(keys)})
+  else track.BackgroundColor3=hsvRGB(0,1,1) end
+  hueMarker=c:create("Frame",hueRail,{Name="HueMarker",AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(14,18),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,Active=false,ZIndex=5});c:radius(hueMarker,4);c:stroke(hueMarker,"Border")
+  swatchY=railY+railHeight+8;h.Spectrum=spectrum;h.HueRail=hueRail
+  local moveConn,endConn,lostConn,keyConn;local scrolling,wasScrolling
+  local function stopDrag()
+   if moveConn then moveConn:Disconnect();moveConn=nil end;if endConn then endConn:Disconnect();endConn=nil end;if lostConn then lostConn:Disconnect();lostConn=nil end
+   if scrolling then if scrolling.Parent then scrolling.ScrollingEnabled=wasScrolling end;scrolling=nil end
+  end
+  local function stopKeys() if keyConn then keyConn:Disconnect();keyConn=nil end end
+  local function bindTarget(target,isHue)
+   local focusEdge=c:stroke(target,"Border");focusEdge.Transparency=1
+   c:connect(r,target.SelectionGained,function()
+    if o.Disabled then return end;focusEdge.Transparency=0;c:bind(focusEdge,"Color","Primary");stopKeys()
+    keyConn=input.InputBegan:Connect(function(e)
+     local k=e.KeyCode
+     if k==Enum.KeyCode.Left or k==Enum.KeyCode.DPadLeft then if isHue then h:SetHSV(hue-.025,sat,val) else h:SetHSV(hue,sat-.025,val) end
+     elseif k==Enum.KeyCode.Right or k==Enum.KeyCode.DPadRight then if isHue then h:SetHSV(hue+.025,sat,val) else h:SetHSV(hue,sat+.025,val) end
+     elseif not isHue and (k==Enum.KeyCode.Up or k==Enum.KeyCode.DPadUp) then h:SetHSV(hue,sat,val+.025)
+     elseif not isHue and (k==Enum.KeyCode.Down or k==Enum.KeyCode.DPadDown) then h:SetHSV(hue,sat,val-.025) end
+    end)
+   end)
+   c:connect(r,target.SelectionLost,function() focusEdge.Transparency=1;stopKeys() end)
+   local function seek(pos)
+    local x=math.clamp((pos.X-target.AbsolutePosition.X)/math.max(1,target.AbsoluteSize.X),0,1)
+    if isHue then h:SetHSV(x,sat,val)
+    else local y=math.clamp((pos.Y-target.AbsolutePosition.Y)/math.max(1,target.AbsoluteSize.Y),0,1);h:SetHSV(hue,x,1-y) end
+   end
+   c:connect(r,target.InputBegan,function(e)
+    local touch=e.UserInputType==Enum.UserInputType.Touch
+    if o.Disabled or not target.Active or (not touch and e.UserInputType~=Enum.UserInputType.MouseButton1) then return end
+    stopDrag()
+    if touch then local ancestor=r.Parent;while ancestor do if ancestor:IsA("ScrollingFrame") then scrolling=ancestor;wasScrolling=ancestor.ScrollingEnabled;ancestor.ScrollingEnabled=false;break end;ancestor=ancestor.Parent end end
+    seek(e.Position)
+    moveConn=input.InputChanged:Connect(function(k) if k==e or (not touch and k.UserInputType==Enum.UserInputType.MouseMovement) then seek(k.Position) end end)
+    endConn=input.InputEnded:Connect(function(k) if k==e or (not touch and k.UserInputType==Enum.UserInputType.MouseButton1) then stopDrag() end end)
+    if input.WindowFocusReleased then lostConn=input.WindowFocusReleased:Connect(stopDrag) end
+   end)
+  end
+  bindTarget(spectrum,false);bindTarget(hueRail,true);c:connect(r,r.Destroying,function() stopDrag();stopKeys() end)
+ end
+ local palette=o.Options or {"2563eb","64748b","8b5cf6","10b981","f59e0b","ef4444"};local tiles={}
+ for _,v in ipairs(palette) do local col=norm(type(v)=="table" and v.Value or v)
+  if col then
+   local button=c:create("TextButton",r,{Name="ColorSwatch",Text="",BackgroundColor3=col,BorderSizePixel=0})
+   c:radius(button,RADIUS_INPUT);local edge=c:stroke(button,"InputBorder")
+   c:OnInteraction(button,function(_,focused,active)
+    button.BackgroundColor3=col;c:bind(edge,"Color",active and focused and "Primary" or "InputBorder")
+   end)
+   click(c,r,button,function() h:SetValue(col) end,o);table.insert(tiles,button)
+  end
+ end
+ h.Swatches=tiles
+ local lastWidth
+ local function layout()
+  local w=r.AbsoluteSize.X;if w==lastWidth then return end;lastWidth=w
+  local cells=math.max(1,#tiles)
+  local columns=math.min(cells,w>0 and math.max(1,math.floor((w+4)/((touchOnly and 44 or 24)+4))) or cells)
+  local rows=math.ceil(#tiles/columns)
+  for i,b in ipairs(tiles) do
+   local index=i-1;local x=index%columns;local y=math.floor(index/columns)
+   b.Position=UDim2.new(x/columns,4*x/columns,0,swatchY+y*(swatchHeight+4))
+   b.Size=UDim2.new(1/columns,-4*(columns-1)/columns,0,swatchHeight)
+  end
+  r.Size=UDim2.new(r.Size.X.Scale,r.Size.X.Offset,0,swatchY+rows*swatchHeight+math.max(0,rows-1)*4+6)
+ end
+ c:connect(r,r:GetPropertyChangedSignal("AbsoluteSize"),layout);layout();paint();return h
+end
+-- Native searchable multi-select. Reuses the common popover portal so menus
+-- share collision handling, dismissal and lifetime; toggles never remount it.
+function M.MultiSelect(c,p,o)
+ local a
+ local entries,indexByValue={},{}
+ local values={}
+ local queryText=""
+ local rows,shown={},{}
+ local body,list,searchBox,summary,clearButton,empty
+ local focusedIndex=0
+ local hadKeyboardFocus=false
+ local maxSelected=type(o.MaxSelected)=="number" and math.max(0,math.floor(o.MaxSelected)) or math.huge
+ local gui=game:GetService("GuiService")
+ local function loadOptions(options)
+  entries={};indexByValue={}
+  for _,raw in ipairs(options or {}) do
+   local v,label,disabled=raw,tostring(raw),false
+   if type(raw)=="table" then
+    v=raw.Value;if v==nil then v=raw.Label or raw.Text end
+    label=tostring(raw.Label or raw.Text or v);disabled=raw.Disabled==true
+   end
+   if v~=nil and indexByValue[v]==nil then
+    local item={Value=v,Label=label,SearchLabel=string.lower(label),Disabled=disabled}
+    table.insert(entries,item);indexByValue[v]=item
+   end
+  end
+ end
+ loadOptions(o.Options or o.Items)
+ local function normalize(raw)
+  local result={}
+  if type(raw)~="table" then return result end
+  for _,v in ipairs(raw) do
+   local item=indexByValue[v]
+   if item and not item.Disabled and #result<maxSelected and not table.find(result,v) then table.insert(result,v) end
+  end
+  return result
+ end
+ values=normalize(o.Value)
+ local function same(x,y)
+  if #x~=#y then return false end
+  for i,v in ipairs(x) do if y[i]~=v then return false end end
+  return true
+ end
+ local function paint()
+  if not a then return end
+  local count=#values
+  local caption=count==0 and (o.TriggerText or "Select options") or indexByValue[values[1]].Label
+  if count>=2 then caption=caption..", "..indexByValue[values[2]].Label end
+  if count>2 then caption=caption.." +"..(count-2) end
+  a.Trigger.Text=caption
+  if summary then summary.Text=tostring(#values).." selected"..(maxSelected<math.huge and (" / "..maxSelected) or "") end
+  if clearButton then clearButton.Active=#values>0 and not o.Disabled;clearButton.Selectable=clearButton.Active;clearButton.TextTransparency=clearButton.Active and 0 or .5 end
+  local selectedSet={};for _,v in ipairs(values) do selectedSet[v]=true end
+  for i,r in ipairs(rows) do
+   local item=entries[i]
+   local checked=selectedSet[item.Value]==true
+   local enabled=not item.Disabled and not o.Disabled and (checked or #values<maxSelected)
+   r.Button.Active=enabled;r.Button.Selectable=enabled
+   r.Label.TextTransparency=enabled and 0 or .42
+   r.Check.Visible=checked
+   c:bind(r.Box,"BackgroundColor3",checked and "Primary" or "Elevated")
+   c:bind(r.BoxEdge,"Color",checked and "Primary" or "InputBorder")
+  end
+ end
+ local visibleCount=0
+ local function filtered(reset,reuseMatches)
+  local previous=shown[focusedIndex];table.clear(shown)
+  if not list then visibleCount=0;return end
+  local needle=not reuseMatches and string.lower(queryText) or nil
+  visibleCount=0
+  for i,r in ipairs(rows) do
+   local match=r.Button.Visible
+   if needle then
+    match=string.find(entries[i].SearchLabel,needle,1,true)~=nil
+    if match~=r.Button.Visible then r.Button.Visible=match end
+   end
+   if match then
+    visibleCount+=1;if r.Button.Active then table.insert(shown,r.Button) end
+   end
+  end
+  if reset~=false then list.CanvasPosition=Vector2.new(0,0) end
+  if empty then empty.Visible=visibleCount==0 end
+  for i,b in ipairs(shown) do
+   b.SelectionOrder=i
+   b.NextSelectionUp=shown[i-1] or searchBox or clearButton
+   b.NextSelectionDown=shown[i+1] or clearButton
+  end
+  focusedIndex=reset~=false and 0 or (table.find(shown,previous) or 0)
+ end
+ local function updateValue(raw,silent)
+  local nextValue=normalize(raw)
+  if same(nextValue,values) then return false end
+  values=nextValue;paint();filtered(false,true)
+  if not silent then c:emit(o.OnChanged,table.clone(values)) end
+  return true
+ end
+ local function toggleValue(v)
+  local item=indexByValue[v];if not item or item.Disabled or o.Disabled then return false end
+  local nextValue=table.clone(values)
+  local i=table.find(nextValue,v)
+  if i then table.remove(nextValue,i)
+  elseif #nextValue<maxSelected then table.insert(nextValue,v)
+  else return false end
+  return updateValue(nextValue,false)
+ end
+ local function rebuild()
+  if not list then return end
+  for _,r in ipairs(rows) do r.Button:Destroy() end;rows={}
+  local rowHeight=touchOnly and 44 or 32
+  for i,item in ipairs(entries) do
+   local b=action(c,list,"",{Name="MultiOption",Size=UDim2.new(1,-4,0,rowHeight),LayoutOrder=i})
+   b.BackgroundTransparency=1;b:SetAttribute("EtherealAppearance","ghost");b:FindFirstChildOfClass("UIStroke").Transparency=1
+   local square=c:frame(b,{Position=UDim2.fromOffset(8,(rowHeight-16)/2),Size=UDim2.fromOffset(16,16),Active=false},"Elevated");c:radius(square,4);local edge=c:stroke(square,"InputBorder")
+   local mark=title(c,square,"✓",{Size=UDim2.fromScale(1,1),TextSize=12,Font=Enum.Font.GothamMedium,TextXAlignment=Enum.TextXAlignment.Center,Active=false});c:bind(mark,"TextColor3","PrimaryText")
+   local label=title(c,b,item.Label,{Position=UDim2.fromOffset(32,0),Size=UDim2.new(1,-40,1,0),TextSize=13,Active=false})
+   rows[i]={Button=b,Label=label,Check=mark,Box=square,BoxEdge=edge}
+   c:connect(b,b.Activated,function() if b.Active and b.Visible then toggleValue(item.Value) end end)
+  end
+  paint();filtered()
+ end
+ a=c:Popover(p,{
+  Name=o.Name or "MultiSelect",Title=o.Title or "Select options",TriggerText=o.TriggerText or "Select options",
+  TriggerWidth=o.TriggerWidth,FullWidth=o.FullWidth,Width=o.Width or 280,Height=o.Height or 330,MatchWidth=true,
+  CancelText="Done",
+  Render=function(host)
+   body=host;rows={};shown={};focusedIndex=0;queryText="";hadKeyboardFocus=false
+   host.AutomaticCanvasSize=Enum.AutomaticSize.None;host.CanvasSize=UDim2.new();host.ScrollingEnabled=false
+   local top=0
+   if o.Searchable~=false then
+    local y=touchOnly and 44 or 32
+    searchBox=edit(c,host,{Name="MultiSearch",Size=UDim2.new(1,0,0,y)})
+    searchBox.PlaceholderText=o.Placeholder or "Search options…"
+    searchBox.Selectable=true
+    c:connect(host,searchBox:GetPropertyChangedSignal("Text"),function() if queryText~=searchBox.Text then queryText=searchBox.Text;filtered() end end)
+    top=y+8
+   end
+   local headerHeight=touchOnly and 44 or 30
+   summary=c:text(host,"",{Position=UDim2.fromOffset(0,top),Size=UDim2.new(1,-70,0,headerHeight),TextSize=12},"Muted")
+   clearButton=action(c,host,"Clear",{Name="MultiClear",Position=UDim2.new(1,-64,0,top),Size=UDim2.fromOffset(64,headerHeight),TextSize=12})
+   clearButton:SetAttribute("EtherealAppearance","ghost");clearButton.BackgroundTransparency=1;clearButton:FindFirstChildOfClass("UIStroke").Transparency=1
+   c:connect(host,clearButton.Activated,function() if clearButton.Active and not o.Disabled then updateValue({},false) end end)
+   top=top+headerHeight+4
+   list=c:create("ScrollingFrame",host,{Name="MultiOptions",Position=UDim2.fromOffset(0,top),Size=UDim2.new(1,0,1,-top),BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=3})
+   c:list(list,4,false)
+   empty=c:text(list,"No matching options",{Size=UDim2.new(1,-8,0,32),TextSize=12,TextXAlignment=Enum.TextXAlignment.Center,LayoutOrder=100000},"Muted")
+   rebuild()
+   c:connect(host,input.InputBegan,function(e)
+    if not a:IsOpen() then return end
+    if e.KeyCode==Enum.KeyCode.Up then a:MoveFocus(-1)
+    elseif e.KeyCode==Enum.KeyCode.Down then a:MoveFocus(1)
+    elseif e.KeyCode==Enum.KeyCode.Return or e.KeyCode==Enum.KeyCode.KeypadEnter then a:ActivateFocused() end
+   end)
+  end,
+  OnOpenChanged=function(opened)
+   if not opened then
+    local selection=gui.SelectedObject
+    local wasInside=body and selection and selection:IsDescendantOf(body)
+    local restore=wasInside or (hadKeyboardFocus and (selection==nil or selection.Parent==nil))
+    body,list,searchBox,summary,clearButton,empty=nil,nil,nil,nil,nil,nil
+    rows,shown={},{};focusedIndex=0;visibleCount=0
+    if restore and a.Root.Parent then gui.SelectedObject=a.Trigger end;hadKeyboardFocus=false
+   elseif gui.SelectedObject==a.Trigger then a:MoveFocus(1) end
+   c:emit(o.OnOpenChanged,opened)
+  end,
+ })
+ local nativeOpen=a.Open
+ function a:Open(...) if not o.Disabled then return nativeOpen(self,...) end end
+ function a:GetValue() return table.clone(values) end
+ function a:SetValue(v,silent) if type(v)~="table" then return false end;return updateValue(v,silent) end
+ function a:ToggleValue(v) return toggleValue(v) end
+ function a:Clear(silent) return updateValue({},silent) end
+ function a:SetOptions(options,silent)
+  loadOptions(options);local old=values;values=normalize(old)
+  if list then rebuild() else paint() end;if not silent and not same(old,values) then c:emit(o.OnChanged,table.clone(values)) end
+ end
+ function a:SetQuery(text)
+  local nextQuery=tostring(text or "")
+  if queryText==nextQuery then return end
+  queryText=nextQuery;filtered()
+  if searchBox and searchBox.Text~=queryText then searchBox.Text=queryText end
+ end
+ function a:GetQuery() return queryText end
+ function a:GetVisibleCount() return visibleCount end
+ function a:MoveFocus(direction)
+  if not a:IsOpen() or #shown==0 then return false end
+  local existing=table.find(shown,gui.SelectedObject)
+  local current=existing or focusedIndex
+  local change=direction<0 and -1 or 1
+  if current==0 then focusedIndex=change>0 and 1 or #shown else focusedIndex=(current-1+change)%#shown+1 end
+  hadKeyboardFocus=true
+  if searchBox and searchBox.IsFocused and searchBox:IsFocused() then searchBox:ReleaseFocus() end
+  gui.SelectedObject=shown[focusedIndex]
+  local target=shown[focusedIndex]
+  local pos=target.AbsolutePosition.Y-list.AbsolutePosition.Y
+  if pos<0 then list.CanvasPosition=Vector2.new(0,math.max(0,list.CanvasPosition.Y+pos))
+  elseif pos+target.AbsoluteSize.Y>list.AbsoluteSize.Y then list.CanvasPosition=Vector2.new(0,math.max(0,list.CanvasPosition.Y+pos+target.AbsoluteSize.Y-list.AbsoluteSize.Y)) end
+  return true
+ end
+ function a:ActivateFocused()
+  if not a:IsOpen() then return false end
+  local selected=gui.SelectedObject or shown[focusedIndex]
+  if selected==clearButton and clearButton.Active then return updateValue({},false) end
+  if body and selected and selected.Parent==body.Parent and selected:IsA("TextButton") and selected.Text=="Done" then self:Close();return true end
+  for i,r in ipairs(rows) do if r.Button==selected and selected.Active and selected.Visible then return toggleValue(entries[i].Value) end end
+  return false
+ end
+ a.Trigger.Active=not o.Disabled;a.Trigger.Selectable=not o.Disabled;a.Trigger.TextTruncate=Enum.TextTruncate.AtEnd
+ a.Trigger.TextXAlignment=Enum.TextXAlignment.Left;c:pad(a.Trigger,8);local pad=a.Trigger:FindFirstChildOfClass("UIPadding");pad.PaddingRight=UDim.new(0,26)
+ title(c,a.Trigger,"⌄",{Position=UDim2.new(1,4,.5,-9),Size=UDim2.fromOffset(14,18),Active=false,TextSize=16,TextXAlignment=Enum.TextXAlignment.Center})
+ paint()
+ if o.DefaultOpen and not o.Disabled then a:Open() end
+ return a
+end
+return M
+
+end)())
+
+-- ===== Display =====
+register((function()
+-- Native, event-driven display widgets. All user strings are plain text.
+local M = {}
+local function full(h) return UDim2.new(1,0,0,h) end
+local function holder(c,p,name,h,token)
+ local r=c:frame(p,{Name=name,Size=full(h or 0),AutomaticSize=if h then Enum.AutomaticSize.None else Enum.AutomaticSize.Y,BackgroundTransparency=if token then 0 else 1},token or "Surface")
+ if token and (not h or h>=8) then c:radius(r,if h then 8 else 14) end
+ return r
+end
+local function stack(c,r,g,pad) c:list(r,g or 8,false); if pad then c:pad(r,pad) end end
+local function label(c,p,s,token,size)
+ return c:text(p,tostring(s or ""),{Size=full(math.ceil((size or 14)*1.25)),AutomaticSize=Enum.AutomaticSize.Y,TextWrapped=true,TextTruncate=Enum.TextTruncate.None,TextXAlignment=Enum.TextXAlignment.Left,TextSize=size or 14,BackgroundTransparency=1},token or "Text")
+end
+local function button(c,p,s,fn)
+ local b=c:button(p,tostring(s),{Size=full(32),TextSize=12,Font=Enum.Font.GothamMedium,AutoButtonColor=false},"Surface")
+ c:bind(b,"TextColor3","Text"); c:radius(b,8); c:stroke(b,"Border"); c:connect(b,b.Activated,function(...) if b.Active then fn(...) end end)
+ local stroke=b:FindFirstChildOfClass("UIStroke")
+ c:OnInteraction(b,function(hovering,focused)
+  c:bind(stroke,"Color",if b.Active and focused then "Primary" elseif b.Active and hovering then "InputBorder" else "Border")
+  local appearance=b:GetAttribute("EtherealAppearance")
+  if appearance=="ghost" or appearance=="primary" then stroke.Transparency=if b.Active and focused then 0 else 1 end
+ end)
+ return b
+end
+local function compact(b)
+ b.Size=UDim2.fromOffset(0,32); b.AutomaticSize=Enum.AutomaticSize.X
+end
+-- Match the source's outline/ghost/primary surfaces without duplicating
+-- hover or focus listeners from the shared interaction state.
+local function actionStyle(c,b,style)
+ b:SetAttribute("EtherealAppearance",style)
+ local edge=b:FindFirstChildOfClass("UIStroke")
+ if style=="ghost" then b.BackgroundTransparency=1;edge.Transparency=1
+ elseif style=="primary" then c:bind(b,"BackgroundColor3","Primary");c:bind(b,"TextColor3","PrimaryText");edge.Transparency=1
+ else edge.Transparency=0 end
+ return b
+end
+local function fitAction(c,b,parent)
+ local ok,width=pcall(function() return game:GetService("TextService"):GetTextSize(b.Text,b.TextSize,Enum.Font.GothamMedium,Vector2.new(10000,32)).X end)
+ local ideal=math.max(52,math.ceil((if ok and type(width)=="number" then width else (utf8.len(b.Text) or #b.Text)*7)+28))
+ local last
+ local function fit()
+  local available=parent.AbsoluteSize.X
+  local inset=parent:FindFirstChildOfClass("UIPadding")
+  if inset and available>0 then available=math.max(1,available*(1-inset.PaddingLeft.Scale-inset.PaddingRight.Scale)-inset.PaddingLeft.Offset-inset.PaddingRight.Offset) end
+  local target=math.max(1,math.min(ideal,if available>0 then available else ideal))
+  if last~=target then last=target;b.Size=UDim2.fromOffset(target,32) end
+ end
+ fit();c:connect(b,parent:GetPropertyChangedSignal("AbsoluteSize"),fit)
+end
+local function handle(r) return {Root=r,Destroy=function() r:Destroy() end} end
+local function title(x) if type(x)=="table" then return tostring(x.Label or x.Title or x.Name or "") end return tostring(x or "") end
+local function body(c,r,x) if type(x)=="function" then x(r) elseif typeof(x)=="Instance" then x.Parent=r elseif x~=nil then label(c,r,x,"Muted") end end
+local function emit(c,f,...) if f then c:emit(f,...) end end
+local function items(o) return o.Items or {} end
+local function panel(c,p,o,name)
+ local r=holder(c,p,name,nil,"Surface")
+ stack(c,r,12)
+ -- Measure the actual card width, not viewport size. Respect an explicit
+ -- caller override; otherwise only write padding when crossing the breakpoint.
+ local fixed=type(o.Padding)=="number" and math.max(0,o.Padding) or nil
+ local inset=c:pad(r,fixed or 14)
+ if not fixed then
+  local applied=14
+  local function fit()
+   local width=r.AbsoluteSize.X
+   local target=if width>=360 then 20 else 14
+   if target==applied then return end
+   applied=target;local v=UDim.new(0,target)
+   inset.PaddingTop=v;inset.PaddingBottom=v;inset.PaddingLeft=v;inset.PaddingRight=v
+  end
+  fit();c:connect(r,r:GetPropertyChangedSignal("AbsoluteSize"),fit)
+ end
+ c:stroke(r,"Border")
+ local h=handle(r)
+ local header=holder(c,r,"Header"); header.LayoutOrder=1; stack(c,header,4)
+ if o.Eyebrow or o.Kicker then local k=label(c,header,string.upper(o.Eyebrow or o.Kicker),"Primary",10); c:font(k,Enum.Font.GothamMedium) end
+ h.Title=label(c,header,(o.Icon and tostring(o.Icon).."  " or "")..(o.Title or o.Label or name),"Text",14); h.Title.Size=full(20); c:font(h.Title,"SemiBold")
+ if o.Description or o.Text then h.Description=label(c,header,o.Description or o.Text,"Muted",12);h.Description.Size=full(16) end
+ h.Header=header
+ if o.Separated~=false then local rule=holder(c,r,"HeaderRule",1,"Border"); rule.LayoutOrder=2 end
+ return h
+end
+function M.Card(c,p,o)
+ local h=panel(c,p,o,"Card")
+ h.Body=holder(c,h.Root,"Body"); h.Body.LayoutOrder=3; stack(c,h.Body,8); body(c,h.Body,o.Content)
+ if o.Footer or o.Action then
+  local line=holder(c,h.Root,"FooterRule",1,"Border"); line.LayoutOrder=4
+  local foot=holder(c,h.Root,"Footer"); foot.LayoutOrder=5; stack(c,foot,8); h.Footer=foot
+  body(c,foot,o.Footer)
+  if o.Action then
+   local b=button(c,foot,o.Action,function() emit(c,o.OnAction) end); b.Name="FooterAction"
+   local pad=c:pad(b,0);pad.PaddingLeft=UDim.new(0,14);pad.PaddingRight=UDim.new(0,14)
+   b.TextTruncate=Enum.TextTruncate.AtEnd
+   actionStyle(c,b,"primary");c:PressFeedback(b);fitAction(c,b,foot)
+  end
+ end
+ return h
+end
+local variants={info="Primary",success="Success",warning="Warning",danger="Danger",error="Danger",default="Muted"}
+local glyphs={info="i",success="✓",warning="!",danger="!",error="!",default="·"}
+function M.Alert(c,p,o)
+ local r=holder(c,p,"Alert",nil,"Surface"); stack(c,r,4,16); c:stroke(r,"Border")
+ local variant=string.lower(o.Variant or "info"); local tone=variants[variant] or "Primary"
+ local h=handle(r); local header=holder(c,r,"Header",26); header.LayoutOrder=1
+ local icon=c:text(header,glyphs[variant] or "i",{Size=UDim2.fromOffset(24,24),TextSize=14,Font=Enum.Font.GothamBold,BackgroundTransparency=.86,TextXAlignment=Enum.TextXAlignment.Center},tone); c:bind(icon,"BackgroundColor3",tone); c:radius(icon,12)
+ h.Title=c:text(header,o.Title or "Alert",{Size=UDim2.new(1,-(o.Dismissible and 64 or 34),1,0),Position=UDim2.fromOffset(34,0),TextSize=14,Font=Enum.Font.GothamMedium},"Text");c:font(h.Title,"SemiBold")
+ if o.Dismissible then
+  local b=button(c,header,"",function() h.Root.Visible=false;emit(c,o.OnDismiss) end);b.Name="DismissButton";b.Size=UDim2.fromOffset(24,24);b.Position=UDim2.new(1,-24,0,0)
+  actionStyle(c,b,"ghost");c:_icon(b,"close",UDim2.new(.5,-8,.5,-8),"Muted");c:PressFeedback(b)
+ end
+ if o.Description or o.Text then local d=label(c,r,o.Description or o.Text,"Muted",12); d.LayoutOrder=2; local pd=c:pad(d,0); pd.PaddingLeft=UDim.new(0,34); h.Description=d end
+ return h
+end
+function M.Announcement(c,p,o) local h=M.Alert(c,p,o); h.Root.Name="Announcement"; if o.Action then local b=button(c,h.Root,o.Action,function() emit(c,o.OnAction) end); b.LayoutOrder=3;actionStyle(c,b,"ghost");c:bind(b,"TextColor3","Primary");c:PressFeedback(b) end; return h end
+function M.EmptyState(c,p,o)
+ local r=holder(c,p,"EmptyState",nil,"Surface"); stack(c,r,8,20); c:stroke(r,"Border"); local h=handle(r)
+ local emblem=holder(c,r,"Emblem",46); local icon=c:text(emblem,o.Icon or "◇",{Position=UDim2.new(.5,-23,0,0),Size=UDim2.fromOffset(46,46),TextSize=26,BackgroundTransparency=0,TextXAlignment=Enum.TextXAlignment.Center},"Muted"); c:bind(icon,"BackgroundColor3","Elevated"); c:radius(icon,16); c:stroke(icon,"Border")
+ h.Title=label(c,r,o.Title or "Nothing here yet","Text",16); c:font(h.Title,"SemiBold"); h.Title.TextXAlignment=Enum.TextXAlignment.Center
+ if o.Description then h.Description=label(c,r,o.Description,"Muted",13); h.Description.TextXAlignment=Enum.TextXAlignment.Center end
+ if o.Action then
+  local b=button(c,r,o.Action,function() emit(c,o.OnAction) end)
+  actionStyle(c,b,"primary");c:PressFeedback(b);fitAction(c,b,r)
+  local layout=r:FindFirstChildOfClass("UIListLayout");layout.HorizontalAlignment=Enum.HorizontalAlignment.Center
+ end; return h
+end
+local tones={default="Muted",neutral="Muted",secondary="Text",blue="Primary",primary="Primary",emerald="Success",amber="Warning",rose="Danger",muted="Muted"}
+local function pill(c,p,o,name)
+ local height=20
+ local r=holder(c,p,name,height+4); if o.Inline then r.Size=UDim2.fromOffset(0,height+4); r.AutomaticSize=Enum.AutomaticSize.X end
+ local accessoryWidth=(if o.Dot then 10 else 0)+(if name=="Chip" and o.OnRemove and o.Disabled~=true then 20 else 0)
+ local fixedWidth=type(o.Width)=="number" and math.max(24+accessoryWidth,o.Width) or nil
+ if o.Inline and fixedWidth then r.Size=UDim2.fromOffset(fixedWidth,height+4); r.AutomaticSize=Enum.AutomaticSize.None end
+ local shell=c:frame(r,{Position=UDim2.fromOffset(0,2),Size=UDim2.fromOffset(fixedWidth or 0,height),AutomaticSize=if fixedWidth then Enum.AutomaticSize.None else Enum.AutomaticSize.X},"Elevated"); c:radius(shell,if name=="Kbd" then 6 else height/2)
+ local stroke=c:stroke(shell,"Border"); local layout=c:list(shell,4,true); layout.VerticalAlignment=Enum.VerticalAlignment.Center
+ local pad=c:pad(shell,0); pad.PaddingLeft=UDim.new(0,6); pad.PaddingRight=UDim.new(0,6)
+ local tone=tones[string.lower(o.Variant or "default")] or "Muted"
+ local dot
+ if o.Dot then dot=c:frame(shell,{LayoutOrder=1,Size=UDim2.fromOffset(6,6)},tone); c:radius(dot,4) end
+ local t=c:text(shell,o.Text or o.Label or name,{LayoutOrder=2,Size=if fixedWidth then UDim2.new(1,-accessoryWidth,1,0) else UDim2.fromOffset(0,height),AutomaticSize=if fixedWidth then Enum.AutomaticSize.None else Enum.AutomaticSize.X,TextSize=11,TextTruncate=if fixedWidth then Enum.TextTruncate.AtEnd else Enum.TextTruncate.None,BackgroundTransparency=1},tone)
+ local h=handle(r); h.Label=t; local active=o.Active==true
+ function h:SetText(v) t.Text=tostring(v) end
+ function h:SetVariant(v) tone=tones[string.lower(v)] or "Muted"; if not active then c:bind(t,"TextColor3",tone) end; if dot then c:bind(dot,"BackgroundColor3",tone) end; h:SetActive(active) end
+ function h:SetActive(v) active=not not v; c:bind(shell,"BackgroundColor3",if active then "Primary" elseif tone~="Muted" then tone else "Elevated"); shell.BackgroundTransparency=if active or tone=="Muted" then 0 else .90; c:bind(t,"TextColor3",if active then "PrimaryText" else tone); c:bind(stroke,"Color",if active then "Primary" elseif tone~="Muted" then tone else "Border"); stroke.Transparency=if active or tone=="Muted" then 0 else .5 end
+ function h:GetActive() return active end
+ if name=="Chip" then
+  if o.Disabled~=true then
+   local target=c:button(t,"",{Name="ChipToggle",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,NoHover=true},"Elevated")
+   h.Trigger=target
+   c:connect(target,target.Activated,function() h:SetActive(not active); emit(c,o.OnChange,active); emit(c,o.OnClick,active) end)
+   c:connect(target,target.SelectionGained,function() c:bind(stroke,"Color","Primary");stroke.Transparency=0 end)
+   c:connect(target,target.SelectionLost,function() h:SetActive(active) end)
+  end
+  if o.OnRemove and o.Disabled~=true then local close=button(c,shell,"",function() r.Visible=false; emit(c,o.OnRemove) end);h.RemoveButton=close;close.LayoutOrder=3;close.Size=UDim2.fromOffset(16,16);actionStyle(c,close,"ghost");c:_icon(close,"close",UDim2.fromOffset(0,0),"Muted") end
+ end
+ h:SetActive(active); return h
+end
+function M.Badge(c,p,o) return pill(c,p,o,"Badge") end
+function M.Kbd(c,p,o) return pill(c,p,o,"Kbd") end
+function M.Chip(c,p,o) return pill(c,p,o,"Chip") end
+local sizes={xs=20,sm=24,default=32,lg=36,xl=48}
+local statusTokens={online="Success",busy="Danger",away="Warning",offline="Muted"}
+local function avatar(c,p,o)
+ local sz=math.clamp(if type(o.Size)=="number" then o.Size else sizes[o.Size or "default"] or 32,16,160)
+ local r=c:frame(p,{Size=UDim2.fromOffset(sz,sz),BackgroundTransparency=1},"Surface")
+ local initials=o.Initials or o.Fallback
+ if not initials then initials=""; for w in string.gmatch(o.Name or "?","%S+") do initials..=string.upper(string.sub(w,1,1)); if #initials>=2 then break end end end
+ local t=c:text(r,initials,{Size=UDim2.fromScale(1,1),TextSize=math.floor(sz*.36),BackgroundTransparency=0,TextXAlignment=Enum.TextXAlignment.Center},"Text"); c:radius(t,sz)
+ local tint=tones[string.lower(o.Tint or "neutral")] or "Muted"; c:bind(t,"BackgroundColor3","Elevated"); c:bind(t,"TextColor3",tint)
+ if o.Image then local i=c:create("ImageLabel",t,{BackgroundTransparency=1,Image=o.Image,Size=UDim2.fromScale(1,1),ScaleType=Enum.ScaleType.Crop}); c:radius(i,sz) end
+ local status=c:frame(r,{AnchorPoint=Vector2.new(1,1),Position=UDim2.fromScale(1,1),Size=UDim2.fromOffset(math.max(7,sz*.28),math.max(7,sz*.28)),Visible=false,ZIndex=3},"Success"); c:radius(status,sz); c:stroke(status,"Surface").Thickness=2
+ local h=handle(r); function h:SetStatus(v) local token=statusTokens[string.lower(v or "none")]; status.Visible=token~=nil; if token then c:bind(status,"BackgroundColor3",token) end end; h:SetStatus(o.Status); return h,sz
+end
+function M.Avatar(c,p,o)
+ local r=holder(c,p,"Avatar",math.clamp(if type(o.Size)=="number" then o.Size else sizes[o.Size or "default"] or 32,16,160))
+ local h=handle(r); local group=o.Items
+ if group then
+  local max=math.clamp(o.Max or 4,1,30); local count=math.min(max,#group); local offset,extent,maxSize=0,0,r.Size.Y.Offset
+  local track=c:create("ScrollingFrame",r,{Name="AvatarTrack",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=UDim2.new(),ScrollingDirection=Enum.ScrollingDirection.X,ScrollBarThickness=2,ClipsDescendants=true})
+  c:bind(track,"ScrollBarImageColor3","Border")
+  local function put(v)
+   local child,sz=avatar(c,track,v);child.Root.Position=UDim2.fromOffset(offset,0);extent=offset+sz;maxSize=math.max(maxSize,sz);offset+=sz*.76
+  end
+  for i=1,count do local v=table.clone(group[i]);v.Size=v.Size or o.Size;put(v) end
+  if #group>count then put({Initials="+"..(#group-count),Size=o.Size}) end
+  r.Size=full(maxSize+2);track.CanvasSize=UDim2.fromOffset(math.ceil(extent),0);h.Track=track
+ else local child=avatar(c,r,o); h.SetStatus=function(_,v) child:SetStatus(v) end end
+ return h
+end
+function M.Breadcrumb(c,p,o)
+ local a=items(o); local r=holder(c,p,"Breadcrumb",32); local h=handle(r)
+ local strip=c:create("ScrollingFrame",r,{Size=UDim2.fromScale(1,1),CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.X,ScrollingDirection=Enum.ScrollingDirection.X,ScrollBarThickness=2,BackgroundTransparency=1,BorderSizePixel=0}); c:bind(strip,"ScrollBarImageColor3","Border"); c:list(strip,6,true)
+ local selected=math.clamp(math.floor(o.DefaultIndex or #a),1,math.max(1,#a))
+ local buttons={};h.Buttons=buttons
+ local function disabled(i) return type(a[i])=="table" and a[i].Disabled==true end
+ local function paint()
+  for i,b in ipairs(buttons) do c:bind(b,"TextColor3",if i==selected then "Text" else "Muted"); b.TextTransparency=if disabled(i) then .4 else 0 end
+ end
+ function h:GetIndex() return selected end
+ function h:SetIndex(i)
+  if i<1 or i>#a or disabled(i) then return end
+  selected=i;paint();emit(c,o.OnChange,i,a[i])
+ end
+ for i,v in ipairs(a) do
+  local b=button(c,strip,title(v),function() h:SetIndex(i) end); buttons[i]=b;compact(b);actionStyle(c,b,"ghost");local inset=c:pad(b,0);inset.PaddingLeft=UDim.new(0,6);inset.PaddingRight=UDim.new(0,6);b.LayoutOrder=i*2; b.Active=not disabled(i);b.Selectable=b.Active;b:FindFirstChildOfClass("UIStroke").Transparency=1
+  if i<#a then
+   local separator=c:frame(strip,{Name="BreadcrumbSeparator",LayoutOrder=i*2+1,Size=UDim2.fromOffset(12,32),BackgroundTransparency=1})
+   c:_icon(separator,"chevron-right",UDim2.fromOffset(-2,8),"Muted")
+  end
+ end
+ paint();return h
+end
+function M.CopyButton(c,p,o)
+ local r=holder(c,p,"CopyButton"); stack(c,r); local h=handle(r); local field
+ local b=button(c,r,o.Label or "Select to copy",function()
+ field.Visible=true; field:CaptureFocus(); field.CursorPosition=(utf8.len(field.Text) or #field.Text)+1; field.SelectionStart=1; emit(c,o.OnSelect,field.Text)
+ end)
+ field=c:create("TextBox",r,{Size=full(38),Visible=false,Text=o.Text or "",ClearTextOnFocus=false,TextEditable=false,TextSize=14,TextWrapped=false}); c:bind(field,"TextColor3","Text"); c:bind(field,"BackgroundColor3","Elevated");c:PressFeedback(b);c:radius(field,10); c:stroke(field,"Border"); c:pad(field,8); h.Field=field; h.Button=b; function h:SetText(v) field.Text=tostring(v) end; return h
+end
+function M.AspectRatio(c,p,o)
+ local ratio=math.max(.01,o.Ratio or 16/9); local r=holder(c,p,"AspectRatio",1,"Surface"); local limit=c:create("UIAspectRatioConstraint",r,{AspectRatio=ratio,DominantAxis=Enum.DominantAxis.Width,AspectType=Enum.AspectType.ScaleWithParentSize}); local h=handle(r); h.Body=r; body(c,r,o.Content); function h:SetRatio(v) limit.AspectRatio=math.max(.01,v) end; return h
+end
+function M.Collapsible(c,p,o)
+ local r=holder(c,p,"Collapsible"); stack(c,r,4); local h=handle(r); local open=not not o.Open; local made=false; local b=button(c,r,o.Title or o.Label or "Details",function() h:SetOpen(not open) end); b.TextXAlignment=Enum.TextXAlignment.Left;actionStyle(c,b,"ghost");c:PressFeedback(b);b.Active=not o.Disabled;b.Selectable=b.Active;b.TextTransparency=if b.Active then 0 else .45;h.Trigger=b;local pad=c:pad(b,0); pad.PaddingLeft=UDim.new(0,8); pad.PaddingRight=UDim.new(0,28)
+ local icon=c:_icon(b,"chevron-right",UDim2.new(1,-18,.5,-8),"Muted")
+ local inner=holder(c,r,"Body"); stack(c,inner,4,8); h.Body=inner; holder(c,r,"Divider",1,"Border")
+ local function render(animate) inner.Visible=open; if open and not made then made=true; body(c,inner,o.Content or o.Text) end; local rotation=if open then 90 else 0; if animate and c.Tween then c:Tween(icon,{Rotation=rotation},.15) else icon.Rotation=rotation end end
+ function h:SetOpen(v) v=not not v; if v==open or o.Disabled then return end; open=v; render(true); emit(c,o.OnChange,v) end
+ function h:IsOpen() return open end; render(false); return h
+end
+function M.Accordion(c,p,o)
+ local r=holder(c,p,"Accordion"); stack(c,r); local h=handle(r); h.Sections={}
+ for i,v in ipairs(items(o)) do local spec=if type(v)=="table" then v else {Title=v}; h.Sections[i]=M.Collapsible(c,r,{Title=title(v),Content=spec.Content or spec.Description,Open=o.DefaultIndex==i,Disabled=spec.Disabled,OnChange=function(open)
+ if open and not o.Multiple then for j,s in ipairs(h.Sections) do if j~=i then s:SetOpen(false) end end end
+ emit(c,o.OnChange,i,open)
+ end}) end; return h
+end
+function M.Divider(c,p,o) local r=holder(c,p,"Divider",math.max(1,o.Thickness or 1),"Border"); return handle(r) end
+local function nav(c,p,o,mode)
+ local a=items(o); local count=if mode=="Pagination" then math.max(1,math.floor(o.Pages or 1)) else #a
+ local r=holder(c,p,mode); stack(c,r,8); local h=handle(r)
+ local style=string.lower(o.Variant or o.Style or "segmented")
+ local bar=holder(c,r,"Navigation",40,if mode=="Tabs" and style=="segmented" then "Elevated" else nil);if mode=="Tabs" and style=="segmented" then c:radius(bar,14) end
+ local crowded=(mode=="Tabs" or mode=="Stepper") and o.Scrollable~=false
+ local scrollFrame
+ if crowded then local sc=c:create("ScrollingFrame",bar,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.X,ScrollingDirection=Enum.ScrollingDirection.X,ScrollBarThickness=2}); c:bind(sc,"ScrollBarImageColor3","Border");bar=sc;scrollFrame=sc end
+ h.Navigation=bar;c:list(bar,4,true); local inset=c:pad(bar,0); inset.PaddingLeft=UDim.new(0,4); inset.PaddingRight=UDim.new(0,4); inset.PaddingTop=UDim.new(0,4); inset.PaddingBottom=UDim.new(0,4)
+ local page=holder(c,r,"Page"); stack(c,page); h.Body=page; local index=math.clamp(o.DefaultIndex or o.Page or 1,1,math.max(count,1)); local cache={}; local btns={}; local marks={}; local center; local left,right,leftIcon,rightIcon; local dots={}
+ if mode=="Carousel" then page.LayoutOrder=-1 end
+ local function disabled(i) return type(a[i])=="table" and a[i].Disabled end
+ if disabled(index) then for i=1,count do if not disabled(i) then index=i;break end end end
+ local function paint(b,isActive)
+  c:bind(b,"BackgroundColor3",if isActive and style=="pill" then "Primary" elseif isActive then "Surface" else "Elevated")
+  c:bind(b,"TextColor3",if isActive and style=="pill" then "PrimaryText" elseif isActive then "Text" else "Muted")
+  b.BackgroundTransparency=if style=="underline" or not isActive then 1 else 0
+  local st=b:FindFirstChildOfClass("UIStroke")
+  local focused=c._hoverStates[b] and c._hoverStates[b].focus
+  st.Transparency=if focused then 0 elseif isActive and style=="segmented" then .55 else 1
+  c:bind(st,"Color",if focused then "Primary" else "Border")
+ end
+ local function render()
+  if center then center.Text=if count>0 then string.format("%d / %d",index,count) else "0 / 0" end
+  if left then left.Active=count>1 and (o.Loop==true or index>1);left.Selectable=left.Active;c:_paintIcon(leftIcon,if left.Active then "Text" else "Subtle") end
+  if right then right.Active=count>1 and (o.Loop==true or index<count);right.Selectable=right.Active;c:_paintIcon(rightIcon,if right.Active then "Text" else "Subtle") end
+  for i,b in ipairs(btns) do
+   local selected=i==index; paint(b,selected)
+   if mode=="Stepper" then local completed=i<index; b.Text=(if completed then "✓ " else tostring(i)..". ")..title(a[i]); c:bind(b,"TextColor3",if completed then "Success" elseif selected then "Primary" else "Muted") end
+   if marks[i] then marks[i].Visible=selected end
+   local available=not disabled(i) and (mode~="Stepper" or o.Linear~=true or i<=index+1);b.TextTransparency=if available then 0 else .45;b.Selectable=available;b.Active=available
+  end
+  for i,d in ipairs(dots) do c:bind(d,"BackgroundColor3",if i==index then "Primary" else "Border") end
+  for i,v in pairs(cache) do v.Visible=i==index end
+  if a[index] and not cache[index] then local frame=holder(c,page,"Page"..index); stack(c,frame); cache[index]=frame; local x=a[index]; body(c,frame,if type(x)=="table" then x.Content or x.Description else x) end
+ end
+ local function reveal(i)
+  local selected=btns[i]
+  if not scrollFrame or not selected or scrollFrame.AbsoluteSize.X<=0 then return end
+  local old=scrollFrame.CanvasPosition
+  local x=selected.AbsolutePosition.X-scrollFrame.AbsolutePosition.X+old.X
+  local width=selected.AbsoluteSize.X
+  local target=old.X
+  if x<old.X then target=x elseif x+width>old.X+scrollFrame.AbsoluteSize.X then target=x+width-scrollFrame.AbsoluteSize.X end
+  if target~=old.X then scrollFrame.CanvasPosition=Vector2.new(math.max(0,target),old.Y) end
+ end
+ function h:SetPage(i)
+  if count==0 then return end;i=math.clamp(math.floor(i),1,count)
+  if not disabled(i) and (mode~="Stepper" or o.Linear~=true or i<=index+1) then
+   if index~=i then index=i;render();emit(c,o.OnChange,i,a[i]) end
+   reveal(i)
+  end
+ end
+ function h:GetPage() return index end; h.Select=h.SetPage
+ function h:Previous() h:SetPage(if o.Loop and index==1 then count else index-1) end
+ function h:Next() h:SetPage(if o.Loop and index==count then 1 else index+1) end
+ if mode=="Tabs" or mode=="Stepper" then
+  for i,v in ipairs(a) do local b=button(c,bar,title(v),function() if mode~="Stepper" or o.Linear~=true or i<=index+1 then h:SetPage(i) end end); b.Size=if crowded then UDim2.fromOffset(math.clamp(#title(v)*7+24,64,240),32) else UDim2.new(1/#a,-4,1,0); b.TextTruncate=Enum.TextTruncate.AtEnd; btns[i]=b; c:radius(b,if style=="pill" then 20 else 10)
+   c:OnInteraction(b,function(_,focused)
+    local st=b:FindFirstChildOfClass("UIStroke")
+    st.Transparency=if focused then 0 elseif i==index and style=="segmented" then .55 else 1
+    c:bind(st,"Color",if focused then "Primary" else "Border")
+   end)
+   if style=="underline" then marks[i]=c:frame(b,{Size=UDim2.new(1,0,0,2),Position=UDim2.new(0,0,1,-2)},"Primary") end
+  end
+ else
+  left=button(c,bar,"",function() h:Previous() end);left.Size=UDim2.fromOffset(32,32);leftIcon=c:_icon(left,"chevron-left",UDim2.new(.5,-8,.5,-8),"Text");c:PressFeedback(left)
+  center=label(c,bar,"","Muted");center.Size=UDim2.new(1,-72,1,0);center.AutomaticSize=Enum.AutomaticSize.None;center.TextXAlignment=Enum.TextXAlignment.Center
+  right=button(c,bar,"",function() h:Next() end);right.Size=left.Size;rightIcon=c:_icon(right,"chevron-right",UDim2.new(.5,-8,.5,-8),"Text");c:PressFeedback(right)
+  if mode=="Carousel" and count>0 and count<=20 and o.Dots~=false then
+   local row=holder(c,r,"Indicators",18)
+   if count>8 then
+    local strip=c:create("ScrollingFrame",row,{Name="IndicatorTrack",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=UDim2.fromOffset(16*count-6,0),ScrollingDirection=Enum.ScrollingDirection.X,ScrollBarThickness=2,ClipsDescendants=true})
+    c:bind(strip,"ScrollBarImageColor3","Border");row=strip
+   end
+   local layout=c:list(row,6,true);layout.HorizontalAlignment=if count>8 then Enum.HorizontalAlignment.Left else Enum.HorizontalAlignment.Center;layout.VerticalAlignment=Enum.VerticalAlignment.Center
+   for i=1,count do local d=button(c,row,"",function() h:SetPage(i) end); d.Size=UDim2.fromOffset(10,10); c:radius(d,5); dots[i]=d end
+  end
+ end
+ h.Buttons=btns;render();return h
+end
+function M.Carousel(c,p,o) return nav(c,p,o,"Carousel") end
+function M.Pagination(c,p,o) return nav(c,p,o,"Pagination") end
+function M.Tabs(c,p,o) return nav(c,p,o,"Tabs") end
+function M.Stepper(c,p,o) return nav(c,p,o,"Stepper") end
+function M.Progress(c,p,o)
+ local circ=o.Circular==true; local r=holder(c,p,"Progress",if circ then 62 else 12); local h=handle(r); local pieces={}; local fill,caption
+ if circ then local box=c:frame(r,{Size=UDim2.fromOffset(62,62),BackgroundTransparency=1},"Surface"); for i=1,24 do local angle=(i-1)*math.pi/12; local x=c:frame(box,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromOffset(31+25*math.sin(angle),31-25*math.cos(angle)),Size=UDim2.fromOffset(5,5)},"Border"); c:radius(x,3); pieces[i]=x end; caption=c:text(box,"",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,TextSize=12,TextXAlignment=Enum.TextXAlignment.Center},"Text")
+ else c:bind(r,"BackgroundColor3","Border"); r.BackgroundTransparency=0; c:radius(r,6); fill=c:frame(r,{Size=UDim2.fromScale(0,1)},"Primary"); c:radius(fill,6) end
+ local max=math.max(1,o.Max or 100); function h:SetValue(v) h.Value=math.clamp(v,0,max); local t=h.Value/max; if circ then for i,x in ipairs(pieces) do c:bind(x,"BackgroundColor3",if i<=math.round(24*t) then "Primary" else "Border") end; caption.Text=string.format("%d%%",math.round(t*100)) else if c.Tween and h._ready and o.Animate~=false then c:Tween(fill,{Size=UDim2.fromScale(t,1)},.18) else fill.Size=UDim2.fromScale(t,1) end end end
+ h:SetValue(o.Value or 0); h._ready=true; return h
+end
+function M.Skeleton(c,p,o) local r=holder(c,p,"Skeleton"); stack(c,r,6); for i=1,math.clamp(o.Lines or 3,1,100) do local x=holder(c,r,"Placeholder",o.LineHeight or 12,"Elevated"); if i==(o.Lines or 3) then x.Size=UDim2.new(.7,0,0,o.LineHeight or 12) end end; local h=handle(r); function h:SetLoading(v) r.Visible=v end; return h end
+function M.Spinner(c,p,o)
+ local r=holder(c,p,"Spinner",32); local h=handle(r); local x=c:text(r,"◐",{Size=UDim2.fromOffset(32,32),BackgroundTransparency=1,TextSize=24,TextXAlignment=Enum.TextXAlignment.Center},"Primary"); local tween
+ function h:Stop() if tween then tween:Cancel(); tween:Destroy(); tween=nil end end
+ function h:Start() if tween or c.ReducedMotion then return end; x.Rotation=0; tween=game:GetService("TweenService"):Create(x,TweenInfo.new(1,Enum.EasingStyle.Linear,Enum.EasingDirection.InOut,-1),{Rotation=360}); tween:Play() end
+ c:connect(r,r.Destroying,function() h:Stop() end); if o.Animate==true then h:Start() end; return h
+end
+function M.Table(c,p,o)
+ local r=holder(c,p,"Table",nil,"Surface"); stack(c,r,4,12); c:stroke(r,"Border"); local h=handle(r); local cols=o.Columns or {}; local wraps={}; local data={}; local sortIndex,ascending=nil,true; local query=""
+ local function cell(v,i) local key=cols[i]; if v[i]~=nil then return v[i] end; if key~=nil then return v[if type(key)=="table" then key.Key or key.Label else key] end end
+ local n=math.max(1,#cols); for _,row in ipairs(o.Rows or {}) do n=math.max(n,#row) end
+ local header=holder(c,r,"Header",32); c:radius(header,8); header.LayoutOrder=1; c:list(header,0,true); local hdrs={}
+ local rule=holder(c,r,"HeaderRule",1,"Border"); rule.LayoutOrder=2
+ local list
+ if o.MaxHeight then
+  list=c:create("ScrollingFrame",r,{Size=full(math.max(36,o.MaxHeight)),BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=4,ScrollingDirection=Enum.ScrollingDirection.Y}); c:bind(list,"ScrollBarImageColor3","Border")
+  local pad=c:pad(header,0); pad.PaddingRight=UDim.new(0,4); local innerPad=c:pad(list,0); innerPad.PaddingRight=UDim.new(0,4)
+ else list=holder(c,r,"Rows") end
+ list.LayoutOrder=3; stack(c,list,1)
+ local footer
+ if o.Caption or o.ShowCount then footer=holder(c,r,"Caption",28); footer.LayoutOrder=4; h.Caption=c:text(footer,"",{Size=UDim2.new(1,-20,1,0),Position=UDim2.fromOffset(10,0),TextSize=11},"Muted") end
+ local function weight(i) local col=cols[i]; return if type(col)=="table" then math.clamp(tonumber(col.Weight) or 1,.1,20) else 1 end
+ local shares={}
+ local function refreshShares()
+  local sum=0
+  for j=1,n do local w=weight(j);shares[j]=w;sum+=w end
+  for j=1,n do shares[j]/=sum end
+ end
+ local function share(i) return shares[i] end
+ local function postFormat(v,col,row)
+  if type(col)=="table" and type(col.Format)=="function" then local ok,res=pcall(col.Format,v,row); if ok then return tostring(res or "") end end
+  return if v==nil then "—" else tostring(v)
+ end
+ local function match(v)
+  if query=="" then return true end
+  for i=1,n do if string.find(string.lower(postFormat(cell(v,i),cols[i],v)),query,1,true) then return true end end; return false
+ end
+ local function render()
+  refreshShares()
+  for i,cellHeader in ipairs(hdrs) do if cellHeader.Size.X.Scale~=share(i) then cellHeader.Size=UDim2.new(share(i),0,1,0) end end
+  for _,f in ipairs(wraps) do f:Destroy() end;table.clear(wraps)
+  local j=0
+  for _,v in ipairs(data) do if match(v) then
+   j+=1
+   local f=holder(c,list,"Row",math.max(28,o.RowHeight or 32),if j%2==0 and o.Striped~=false then "Elevated" else nil); f.LayoutOrder=j; f.ClipsDescendants=true; c:list(f,0,true); table.insert(wraps,f)
+   for i=1,n do local col=cols[i]; local value=cell(v,i); local text=postFormat(value,col,v); local tone=if type(col)=="table" and type(col.Tone)=="string" then col.Tone else (if i==1 then "Text" else "Muted"); if not c.tokens[tone] then tone="Text" end
+    local lbl=c:text(f,text,{Size=UDim2.new(share(i),0,1,0),LayoutOrder=i,TextSize=12,Font=if i==1 then Enum.Font.GothamMedium else Enum.Font.Gotham,TextXAlignment=if type(col)=="table" and col.Align=="right" then Enum.TextXAlignment.Right elseif type(col)=="table" and col.Align=="center" then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left},tone); local pad=c:pad(lbl,0); pad.PaddingLeft=UDim.new(0,8); pad.PaddingRight=UDim.new(0,8)
+   end
+  end end
+  h.VisibleCount=j
+  if j==0 then local empty=holder(c,list,"Empty",44); table.insert(wraps,empty); c:text(empty,o.EmptyText or "No results",{Size=UDim2.fromScale(1,1),TextXAlignment=Enum.TextXAlignment.Center,TextSize=12},"Muted") end
+  if footer then h.Caption.Text=(o.Caption or "")..(if o.Caption and o.ShowCount then "  •  " else "")..(if o.ShowCount then tostring(j).." / "..#data.." rows" else "") end
+ end
+ local function paintHeader() for i,b in ipairs(hdrs) do local name=title(cols[i]); if name=="" then name="Column "..i end; b.Text=name..(if sortIndex==i then (if ascending then " ↑" else " ↓") elseif o.Sortable then " ↕" else ""); c:bind(b,"TextColor3",if sortIndex==i then "Primary" else "Muted") end end
+ local function sortData()
+  if not sortIndex then return end
+  local i=sortIndex
+  local entries={}; for j,v in ipairs(data) do entries[j]={Row=v,Index=j} end
+  table.sort(entries,function(a,b)
+   local x,y=cell(a.Row,i),cell(b.Row,i); local nx,ny=type(x)=="number",type(y)=="number"
+   if nx~=ny then return if ascending then nx else ny end
+   if not nx then x,y=string.lower(tostring(x or "")),string.lower(tostring(y or "")) elseif x~=x or y~=y then return if x~=x and y~=y then a.Index<b.Index else y~=y end
+   if x==y then return a.Index<b.Index end; if ascending then return x<y end; return x>y
+  end)
+  for j,e in ipairs(entries) do data[j]=e.Row end
+ end
+ function h:SortBy(i,asc,silent)
+  if i<1 or i>n then return end; sortIndex=i; ascending=if asc==nil then true else asc
+  sortData(); paintHeader(); render(); if not silent then emit(c,o.OnSort,i,ascending) end
+ end
+ local function headers()
+  for _,b in ipairs(hdrs) do b:Destroy() end;table.clear(hdrs);refreshShares()
+  for i=1,n do
+   local b
+   if o.Sortable==true then
+    b=button(c,header,title(cols[i]),function() h:SortBy(i,if sortIndex==i then not ascending else true) end)
+    b:FindFirstChildOfClass("UIStroke").Transparency=1
+   else
+    -- A display-only header has no input/focus behavior or visible edge
+    -- in the reference. A native label preserves the same visual geometry.
+    b=c:text(header,title(cols[i]),{TextSize=12,Font=Enum.Font.GothamMedium},"Muted")
+   end
+   hdrs[i]=b;b.LayoutOrder=i;b.Size=UDim2.new(share(i),0,1,0);b.TextSize=12;b.BackgroundTransparency=1
+   b.TextXAlignment=if type(cols[i])=="table" and cols[i].Align=="right" then Enum.TextXAlignment.Right elseif type(cols[i])=="table" and cols[i].Align=="center" then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left
+   local pad=c:pad(b,0);pad.PaddingLeft=UDim.new(0,8);pad.PaddingRight=UDim.new(0,8)
+  end
+  paintHeader()
+ end
+ function h:SetRows(values)
+  data=table.clone(values)
+  local wanted=math.max(1,#cols); for _,row in ipairs(data) do wanted=math.max(wanted,#row) end
+  if wanted~=n then n=wanted; if sortIndex and sortIndex>n then sortIndex=nil end; headers() end
+  sortData(); paintHeader(); render()
+ end
+ function h:GetRows() return table.clone(data) end
+ function h:SetQuery(v)
+  local normalized=string.lower(tostring(v or ""))
+  if normalized==query then return end
+  query=normalized;render()
+ end
+ function h:GetQuery() return query end
+ h.Header=header; h.Body=list; headers(); h:SetRows(o.Rows or {}); if o.Query then h:SetQuery(o.Query) end; return h
+end
+function M.Tooltip(c,p,o)
+ local floating=o.Inline~=true and c.overlay~=nil
+ local r=holder(c,p,"Tooltip",if floating then 32 else nil); if not floating then stack(c,r,4) end
+ local h=handle(r); local tip; local b=button(c,r,o.Label or "More information",function() h:SetOpen(not tip.Visible) end);c:PressFeedback(b)
+ tip=holder(c,if floating then c.overlay else r,"Hint",nil,"Elevated"); if floating then tip.Size=UDim2.fromOffset(o.Width or 220,0); tip.ZIndex=110 end
+ stack(c,tip,0,8); c:stroke(tip,"Border"); local text=label(c,tip,o.Text or o.Content or "","Text",12); if floating then text.ZIndex=111 end
+ tip.Visible=false; local revision=0; local watches={}
+ h.Trigger=b; h.Hint=tip; h.Text=text
+ local function clearWatches() for _,v in ipairs(watches) do v:Disconnect() end; table.clear(watches) end
+ local function reachable()
+  local pos,size=b.AbsolutePosition,b.AbsoluteSize
+  local ancestor=b
+  while ancestor do
+   if ancestor:IsA("ScreenGui") and ancestor.Enabled==false then return false end
+   if ancestor:IsA("GuiObject") then
+    if ancestor.Visible==false then return false end
+    if ancestor~=b and (ancestor.ClipsDescendants or ancestor:IsA("ScrollingFrame")) then
+     local ap,as=ancestor.AbsolutePosition,ancestor.AbsoluteSize
+     if pos.X+size.X<=ap.X or pos.Y+size.Y<=ap.Y or pos.X>=ap.X+as.X or pos.Y>=ap.Y+as.Y then return false end
+    end
+   end
+   ancestor=ancestor.Parent
+  end
+  return r.Parent~=nil
+ end
+ local function position()
+  if not floating then return end
+  if not reachable() then h:SetOpen(false); return end
+  local origin=c.overlay.AbsolutePosition; local pos=b.AbsolutePosition; local size=b.AbsoluteSize; local sw,sh=c.overlay.AbsoluteSize.X,c.overlay.AbsoluteSize.Y
+  local desiredWidth=math.min(o.Width or 220,math.max(sw-12,1))
+  if tip.Size.X.Offset~=desiredWidth then tip.Size=UDim2.fromOffset(desiredWidth,0) end
+  local tw,th=tip.AbsoluteSize.X,tip.AbsoluteSize.Y
+  local bx,by=pos.X-origin.X,pos.Y-origin.Y; local side=string.lower(o.Side or "top")
+  local x,y=bx+(size.X-tw)/2,by-th-6
+  if side=="left" or side=="right" then
+   y=by+(size.Y-th)/2
+   if side=="left" then x=bx-tw-6; if x<0 then x=bx+size.X+6 end else x=bx+size.X+6; if x+tw>sw then x=bx-tw-6 end end
+  elseif side=="bottom" then y=by+size.Y+6; if y+th>sh then y=by-th-6 end
+  elseif y<0 then y=by+size.Y+6 end
+  tip.Position=UDim2.fromOffset(math.clamp(x,4,math.max(4,sw-tw-4)),math.clamp(y,4,math.max(4,sh-th-4)))
+ end
+ function h:IsOpen() return tip.Visible end
+ function h:SetText(v) text.Text=tostring(v or ""); if tip.Visible then position() end end
+ function h:SetOpen(v)
+  revision+=1; clearWatches(); tip.Visible=not not v and reachable()
+  if not tip.Visible then return end
+  if floating then
+   local a=b
+   while a do
+    local obj=a
+    if obj:IsA("ScreenGui") then table.insert(watches,obj:GetPropertyChangedSignal("Enabled"):Connect(function() if not reachable() then h:SetOpen(false) end end))
+    elseif obj:IsA("GuiObject") then table.insert(watches,obj:GetPropertyChangedSignal("Visible"):Connect(function() if not reachable() then h:SetOpen(false) else position() end end)) end
+    a=obj.Parent
+   end
+   position()
+  end
+ end
+ local function hover()
+  revision+=1; local ticket=revision
+  task.delay(o.Delay or .25,function() if r.Parent and ticket==revision then h:SetOpen(true) end end)
+ end
+ for _,s in ipairs({b.MouseEnter,b.SelectionGained}) do c:connect(b,s,hover) end
+ for _,s in ipairs({b.MouseLeave,b.SelectionLost}) do c:connect(b,s,function() h:SetOpen(false) end) end
+ if floating then
+  c:connect(r,b:GetPropertyChangedSignal("AbsolutePosition"),function() if tip.Visible then position() end end)
+  c:connect(r,b:GetPropertyChangedSignal("AbsoluteSize"),function() if tip.Visible then position() end end)
+  c:connect(r,c.overlay:GetPropertyChangedSignal("AbsoluteSize"),function() if tip.Visible then position() end end)
+  c:connect(r,tip:GetPropertyChangedSignal("AbsoluteSize"),function() if tip.Visible then position() end end)
+  c:connect(r,r.AncestryChanged,function() if tip.Visible then h:SetOpen(false) end end)
+ end
+ c:connect(r,r.Destroying,function() revision+=1; clearWatches(); if floating then tip:Destroy() end end)
+ return h
+end
+function M.Timeline(c,p,o)
+ local r=holder(c,p,"Timeline"); stack(c,r,0); local a=items(o); local h=handle(r); h.Events={}
+ for i,v in ipairs(a) do
+  local item=if type(v)=="table" then v else {Title=v}; local step=holder(c,r,"Event"); step.LayoutOrder=i; local accent=variants[string.lower(item.Variant or "info")] or "Primary"
+  local line=c:frame(step,{Name="Connector",Position=UDim2.fromOffset(7,8),Size=UDim2.new(0,1,1,-8),Visible=i<#a},"Border")
+  local dot=c:frame(step,{Name="Marker",Size=UDim2.fromOffset(10,10),Position=UDim2.fromOffset(3,5),ZIndex=2},accent); c:radius(dot,5); c:stroke(dot,"Border")
+  local content=c:frame(step,{Name="Content",Position=UDim2.fromOffset(24,0),Size=UDim2.new(1,-24,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1}); stack(c,content,4)
+  local name=label(c,content,title(v),"Text",13); c:font(name,Enum.Font.GothamMedium)
+  if item.Description or item.Content then body(c,content,item.Description or item.Content) end
+  if item.Time then local t=label(c,content,item.Time,"Muted",11); c:font(t,Enum.Font.Gotham) end
+  local space=holder(c,content,"Spacing",8); table.insert(h.Events,step)
+ end
+ return h
+end
+function M.DescriptionList(c,p,o)
+ local r=holder(c,p,"DescriptionList"); stack(c,r,if o.Divided then 0 else 8); local h=handle(r)
+ for i,v in ipairs(items(o)) do
+  local pair=holder(c,r,"Pair"); stack(c,pair,4); pair.LayoutOrder=i*2
+  local term=v.Term or v.Label or v[1]; local val=v.Value; if val==nil then val=v[2] end
+  if o.Inline then
+   local row=holder(c,pair,"InlinePair"); c:list(row,8,true)
+   local l=label(c,row,term,"Muted",12); l.Size=UDim2.new(.43,-4,0,16)
+   local value=label(c,row,if val==nil then "—" else tostring(val),"Text",13); value.Size=UDim2.new(.57,-4,0,16); c:font(value,Enum.Font.GothamMedium); value.TextXAlignment=Enum.TextXAlignment.Right
+  else label(c,pair,term,"Muted",12); local value=label(c,pair,if val==nil then "—" else tostring(val),"Text",13); c:font(value,Enum.Font.GothamMedium) end
+  if o.Divided then c:pad(pair,8); if i<#items(o) then local rule=holder(c,r,"Rule",1,"Border"); rule.LayoutOrder=i*2+1 end end
+ end
+ return h
+end
+return M
+
+end)())
+
+-- ===== Overlays =====
+register((function()
+-- All popups are lazy. Only the active popup owns input connections.
+local M = {}
+local UIS = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
+local active = setmetatable({}, {__mode="k"})
+local function make(c, cls, p, props, bindings)
+    local x=c:create(cls,p,props)
+    for k,v in pairs(bindings or {}) do c:bind(x,k,v) end
+    return x
+end
+local function caption(c,p,s,x,y,w,h)
+    return make(c,"TextLabel",p,{BackgroundTransparency=1,Text=tostring(s or ""),TextSize=13,Font=Enum.Font.Gotham,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,Position=UDim2.fromOffset(x,y),Size=w or UDim2.new(1,-2*x,0,h or 28)}, {TextColor3="Text"})
+end
+local function button(c,p,s,x,y,w,h,fn,primary,manualHover)
+    local b=make(c,"TextButton",p,{BorderSizePixel=0,Text=tostring(s or ""),TextTruncate=Enum.TextTruncate.AtEnd,Font=Enum.Font.GothamMedium,TextSize=13,AutoButtonColor=false,Active=fn~=nil,Selectable=fn~=nil,Position=UDim2.fromOffset(x,y),Size=w or UDim2.new(1,-2*x,0,h or 32)}, {BackgroundColor3=primary and "Primary" or "Secondary",TextColor3=primary and "PrimaryText" or "Text"})
+    c:radius(b,8)
+    if fn then c:connect(b,b.Activated,fn);if c.Interactive and not manualHover then c:Interactive(b) end end
+    return b
+end
+local function outline(c,b)
+    c:bind(b,"BackgroundColor3","Surface");c:stroke(b,"Border")
+    b.AutoButtonColor=false
+    return b
+end
+local function owner(c,p,o,label)
+    local r=make(c,"Frame",p,{Name=o.Name or label,BackgroundTransparency=1,Size=UDim2.new(1,0,0,36)})
+    local a={Root=r}
+    function a:Destroy() r:Destroy() end
+    return a
+end
+local function tween(c,obj,props,dur)
+    if c.Tween then return c:Tween(obj,props,dur) end
+    for k,v in pairs(props) do obj[k]=v end
+end
+-- Avoid global shortcut opening a hidden tab/window or disabled ScreenGui.
+local function visibleChain(obj)
+    if not obj or not obj.Parent then return false end
+    while obj do
+        if obj.ClassName=="ScreenGui" and obj.Enabled==false then return false end
+        if obj:IsA("GuiObject") and obj.Visible==false then return false end
+        obj=obj.Parent
+    end
+    return true
+end
+local function portal(c,a,o,draw,kind)
+    local layer,animatedCard,animatedShade,priorSelection
+    local ownerDestroyed=false
+    local anchor=a.Trigger or a.Root
+    function a:Close()
+        if not layer then return end
+        local old=layer; layer=nil
+        self._portalCard=nil;self._refreshChoices=nil;self._reflowPopup=nil
+        if active[c]==self then active[c]=nil end
+        local selected=GuiService.SelectedObject
+        if selected and selected:IsDescendantOf(old) then
+            GuiService.SelectedObject=priorSelection and visibleChain(priorSelection) and priorSelection or nil
+        end
+        priorSelection=nil
+        -- Finish/cancel the opening tweens explicitly before destroying their targets.
+        if c.Tween and animatedCard then c:Tween(animatedCard,{Position=animatedCard.Position},0) end
+        if c.Tween and animatedShade then c:Tween(animatedShade,{BackgroundTransparency=animatedShade.BackgroundTransparency},0) end
+        animatedCard,animatedShade=nil,nil
+        old:Destroy()
+        if o.OnOpenChanged then c:emit(o.OnOpenChanged,false) end
+    end
+    function a:IsOpen() return layer~=nil end
+    function a:Open(point)
+        if layer or ownerDestroyed or not visibleChain(anchor) then return end
+        if active[c] then active[c]:Close() end
+        priorSelection=GuiService.SelectedObject
+        active[c]=self
+        layer=make(c,"Frame",c.overlay,{Name="PopupLayer",BackgroundTransparency=1,Size=UDim2.fromScale(1,1),ZIndex=120,Active=false})
+        local current=layer
+        local shade
+        if not o.PassThrough then
+            shade=make(c,"TextButton",layer,{Text="",AutoButtonColor=false,Selectable=false,BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=1,Size=UDim2.fromScale(1,1),BorderSizePixel=0,ZIndex=1})
+            if o.DismissOnOutside~=false then c:connect(layer,shade.Activated,function() if layer==current then self:Close() end end) end
+        end
+        local card=make(c,"Frame",layer,{Name="Content",Active=true,ClipsDescendants=true,BorderSizePixel=0,ZIndex=2},{BackgroundColor3="Popover"})
+        animatedCard,animatedShade=card,shade
+        self._portalCard=card
+        c:radius(card,12); c:stroke(card,"Border");if c.shadow then c:shadow(card,14,.62,4) end
+        local function place()
+            local s=c.overlay.AbsoluteSize
+            local W=math.max(1,math.min(o.Width or (kind=="menu" and 280 or 370),s.X-12))
+            local H=math.max(1,math.min(o.Height or 270,s.Y-12))
+            local x,y=(s.X-W)/2,(s.Y-H)/2
+            if kind=="drawer" then
+                local side=o.Side or "right"
+                local preset=({sm=0.3,default=0.4,lg=0.55,xl=0.75,full=1})[o.Size or "default"] or 0.4
+                if side=="top" or side=="bottom" then
+                    W=math.max(1,s.X-12);H=math.max(1,math.min(o.Height or s.Y*preset,s.Y-12))
+                    x=6;y=side=="top" and 6 or s.Y-H-6
+                else
+                    W=math.max(1,math.min(o.Width or s.X*preset,s.X-12));H=math.max(1,s.Y-12)
+                    x=side=="left" and 6 or s.X-W-6;y=6
+                end
+            elseif kind=="menu" then
+                local raw=point or anchor.AbsolutePosition;local origin=c.overlay.AbsolutePosition
+                local at=Vector2.new(raw.X-origin.X,raw.Y-origin.Y)
+                if o.MatchWidth and not point then W=math.max(1,math.min(math.max(W,anchor.AbsoluteSize.X),s.X-12)) end
+                x=at.X
+                if not point and o.Align=="end" then x=x+anchor.AbsoluteSize.X-W end
+                if not point and o.Align=="center" then x=x+(anchor.AbsoluteSize.X-W)/2 end
+                local below=s.Y-(at.Y+(point and 0 or anchor.AbsoluteSize.Y))-10
+                local above=at.Y-10
+                if H>below and above>below then
+                    if o.FlexibleHeight then H=math.max(1,math.min(H,above)) end
+                    y=at.Y-H-4
+                else
+                    if o.FlexibleHeight then H=math.max(1,math.min(H,below)) end
+                    y=at.Y+(point and 0 or anchor.AbsoluteSize.Y+4)
+                end
+            end
+            card.Position=UDim2.fromOffset(math.clamp(x,6,math.max(6,s.X-W-6)),math.clamp(y,6,math.max(6,s.Y-H-6)))
+            card.Size=UDim2.fromOffset(W,H)
+        end
+        place()
+        local final=card.Position
+        if kind=="drawer" then
+            local side=o.Side or "right"
+            if side=="left" then card.Position=UDim2.new(0,-card.Size.X.Offset-6,final.Y.Scale,final.Y.Offset)
+            elseif side=="top" then card.Position=UDim2.new(final.X.Scale,final.X.Offset,0,-card.Size.Y.Offset-6)
+            elseif side=="bottom" then card.Position=UDim2.new(final.X.Scale,final.X.Offset,1,6)
+            else card.Position=UDim2.new(1,6,final.Y.Scale,final.Y.Offset) end
+        else card.Position=UDim2.new(final.X.Scale,final.X.Offset,final.Y.Scale,final.Y.Offset+8) end
+        local modal=(kind=="modal" or kind=="drawer")
+        if modal and shade then tween(c,shade,{BackgroundTransparency=0.45},0.18) end
+        tween(c,card,{Position=final},kind=="drawer" and 0.23 or 0.16)
+        local function reflow()
+            if c.Tween and card.Parent then c:Tween(card,{Position=card.Position},0) end
+            if layer and card.Parent then place() end
+        end
+        self._reflowPopup=reflow
+        c:connect(layer,c.overlay:GetPropertyChangedSignal("AbsoluteSize"),reflow)
+        -- External destruction must relinquish global active ownership.
+        c:connect(layer,layer.Destroying,function()
+            if layer~=current then return end
+            layer=nil;animatedCard=nil;animatedShade=nil
+            local selected=GuiService.SelectedObject
+            if selected and selected:IsDescendantOf(current) then
+                GuiService.SelectedObject=priorSelection and visibleChain(priorSelection) and priorSelection or nil
+            end
+            priorSelection=nil
+            self._portalCard=nil;self._refreshChoices=nil;self._reflowPopup=nil
+            if active[c]==self then active[c]=nil end
+            if self._onExternalClosed then self._onExternalClosed() end
+            if o.OnOpenChanged then c:emit(o.OnOpenChanged,false) end
+        end)
+        local ancestor=anchor
+        while ancestor do
+            if ancestor:IsA("GuiObject") then
+                c:connect(layer,ancestor:GetPropertyChangedSignal("Visible"),function()
+                    if layer==current and not visibleChain(anchor) then self:Close() end
+                end)
+            elseif ancestor.ClassName=="ScreenGui" then
+                c:connect(layer,ancestor:GetPropertyChangedSignal("Enabled"),function()
+                    if layer==current and not visibleChain(anchor) then self:Close() end
+                end)
+            end
+            ancestor=ancestor.Parent
+        end
+        if kind=="menu" and not point then
+            c:connect(layer,anchor:GetPropertyChangedSignal("AbsolutePosition"),reflow)
+            c:connect(layer,anchor:GetPropertyChangedSignal("AbsoluteSize"),reflow)
+        end
+        c:connect(layer,UIS.InputBegan,function(input) if layer==current and o.DismissOnEscape~=false and input.KeyCode==Enum.KeyCode.Escape then self:Close() end end)
+        draw(card,self); if o.OnOpenChanged then c:emit(o.OnOpenChanged,true) end
+    end
+    c:connect(a.Root,a.Root.Destroying,function() ownerDestroyed=true;a:Close() end)
+end
+local function setup(c,p,o,title,kind,draw)
+    local a=owner(c,p,o,title)
+    if o.TriggerWidth or o.FullWidth==false then a.Root.Size=UDim2.new(0,o.TriggerWidth or 210,0,36) end
+    a.Trigger=outline(c,button(c,a.Root,o.TriggerText or o.Label or title,0,0,UDim2.fromScale(1,1),36,function() if a:IsOpen() then a:Close() else a:Open() end end))
+    portal(c,a,o,draw,kind)
+    if o.DefaultOpen then a:Open() end
+    return a
+end
+local function opt(v)
+    if type(v)~="table" then return tostring(v),v,false,nil end
+    local val=v.Value; if val==nil then val=v.Label end
+    return tostring(v.Label or val or ""),val,v.Disabled,v.Action
+end
+local function choices(c,p,o,title,search,context)
+    o=table.clone(o or {})
+    local items=o.Options or o.Items or {}
+    local command=title=="Command palette"; local selectLike=title=="Select" or title=="Combobox"
+    local explicitHeight=o.Height
+    local function updateHeight()
+        if command or explicitHeight then return end
+        local natural=8+(search and 49 or 0);local previous=nil
+        for _,item in ipairs(items) do
+            local data=type(item)=="table" and item or {}
+            if data.Group and data.Group~=previous then natural=natural+24;previous=data.Group end
+            natural=natural+(data.Separator and 9 or (data.Description and 42 or 31))
+        end
+        o.Height=math.min(290,math.max(search and 92 or 48,natural))
+    end
+    if command then o.Width=o.Width or 460;o.Height=o.Height or 370;o.TriggerText=o.TriggerText or "Quick search     Ctrl+K"
+    else
+        o.FlexibleHeight=true;updateHeight();o.Width=o.Width or (selectLike and 210 or 176)
+        if selectLike and o.MatchWidth==nil then o.MatchWidth=true end
+    end
+    local chosen=o.Value
+    local a=setup(c,p,o,title,title=="Command palette" and "modal" or "menu",function(card,self)
+        local query
+        local footerHeight=command and 28 or 0
+        if search then
+            query=make(c,"TextBox",card,{ClearTextOnFocus=false,Text="",PlaceholderText=o.Placeholder or "Search…",TextSize=13,Font=Enum.Font.Gotham,BorderSizePixel=0,Position=UDim2.fromOffset(35,7),Size=UDim2.new(1,-45,0,34),BackgroundTransparency=1,TextXAlignment=Enum.TextXAlignment.Left},{TextColor3="Text",PlaceholderColor3="Muted",BackgroundColor3="Popover"})
+            local searchIcon=caption(c,card,"⌕",12,7,UDim2.fromOffset(20,34));searchIcon.TextSize=22;c:bind(searchIcon,"TextColor3","Muted")
+            make(c,"Frame",card,{BorderSizePixel=0,Position=UDim2.fromOffset(0,46),Size=UDim2.new(1,0,0,1)},{BackgroundColor3="Border"})
+        end
+        local top=search and 53 or 4
+        local scroll=make(c,"ScrollingFrame",card,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=4,CanvasSize=UDim2.new(),Position=UDim2.fromOffset(4,top),Size=UDim2.new(1,-8,1,-top-4-footerHeight)})
+        if command then
+            local bar=make(c,"Frame",card,{BorderSizePixel=0,Position=UDim2.new(0,0,1,-28),Size=UDim2.new(1,0,0,28)},{BackgroundColor3="Surface"})
+            make(c,"Frame",bar,{BorderSizePixel=0,Size=UDim2.new(1,0,0,1)},{BackgroundColor3="Border"})
+            local hint=caption(c,bar,"↑ ↓ Navigate    ↵ Select    ESC Close",9,2,nil,24);hint.TextSize=11;c:bind(hint,"TextColor3","Muted")
+        end
+        local actions,selectedIndex={},0
+        local previousQuery;local revision=0
+        local previousRows={}
+        local function render(force)
+            if not self:IsOpen() or not card.Parent then return end
+            local q=query and string.lower(query.Text) or ""
+            if force~=true and previousQuery==q then return end
+            previousQuery=q
+            -- Compute the ordered result identity before touching native GUI.
+            -- Typing a longer prefix frequently leaves the same results; keep
+            -- those rows, their keyboard selection and scroll position intact.
+            local matched={}
+            local identical=force~=true
+            for sourceIndex,item in ipairs(items) do
+                local label,value,disabled,action=opt(item)
+                local data=type(item)=="table" and item or {}
+                local keywords=type(data.Keywords)=="table" and table.concat(data.Keywords," ") or tostring(data.Keywords or "")
+                local searchable=string.lower(table.concat({label,tostring(data.Description or ""),tostring(data.Group or ""),keywords}," "))
+                if (data.Separator and q=="") or (not data.Separator and string.find(searchable,q,1,true)) then
+                    local n=#matched+1
+                    matched[n]={sourceIndex=sourceIndex,label=label,value=value,disabled=disabled,action=action,data=data}
+                    if identical and (not previousRows[n] or previousRows[n].sourceIndex~=sourceIndex) then identical=false end
+                end
+            end
+            if identical and #matched==#previousRows then return end
+            previousRows=matched;revision+=1;local thisRevision=revision
+            scroll:ClearAllChildren(); actions={};selectedIndex=0
+            local y, count,lastGroup=0,0,nil
+            for _,result in ipairs(matched) do
+                local label,value,disabled,action,data=result.label,result.value,result.disabled,result.action,result.data
+                if data.Separator then
+                    make(c,"Frame",scroll,{Size=UDim2.new(1,-6,0,1),Position=UDim2.fromOffset(3,y+4),BorderSizePixel=0},{BackgroundColor3="Border"})
+                    y=y+9
+                else
+                    if data.Group and data.Group~=lastGroup then
+                        local cat=caption(c,scroll,data.Group,6,y,nil,22);cat.TextSize=11;c:bind(cat,"TextColor3","Muted")
+                        y=y+24;lastGroup=data.Group
+                    end
+                    local function choose()
+                        if thisRevision~=revision or not self:IsOpen() or not card.Parent then return end
+                        chosen=value
+                        if title=="Select" or title=="Combobox" then self.Trigger.Text=label end
+                        self:Close(); if action then c:emit(action,value) end
+                        if o.OnChanged then c:emit(o.OnChanged,value) end
+                        if o.OnSelect then c:emit(o.OnSelect,value) end
+                    end
+                    local h=data.Description and 39 or 28
+                    local b=button(c,scroll,"",0,y,UDim2.new(1,-5,0,h),h,not disabled and choose or nil,false,true)
+                    c:bind(b,"BackgroundColor3","Hover");b.BackgroundTransparency=1
+                    local suffix=data.Shortcut and tostring(data.Shortcut) or ""
+                    local labelText=(chosen==value and "✓  " or "")..(data.Icon and tostring(data.Icon).."  " or "")..label
+                    local name=caption(c,b,labelText,8,0,UDim2.new(1,suffix~="" and -90 or -16,0,data.Description and 21 or h))
+                    name.TextWrapped=false;name.TextTruncate=Enum.TextTruncate.AtEnd
+                    if data.Destructive then c:bind(name,"TextColor3","Danger") end
+                    if data.Description then local desc=caption(c,b,data.Description,8,19,UDim2.new(1,-16,0,18));desc.TextSize=11;desc.TextWrapped=false;desc.TextTruncate=Enum.TextTruncate.AtEnd;c:bind(desc,"TextColor3","Muted") end
+                    if suffix~="" then local key=caption(c,b,suffix,0,0,UDim2.fromOffset(76,h));key.Position=UDim2.new(1,-80,0,0);key.TextXAlignment=Enum.TextXAlignment.Right;key.TextSize=11;c:bind(key,"TextColor3","Muted") end
+                    if disabled then name.TextTransparency=0.55;b.AutoButtonColor=false;b.Active=false;b.Selectable=false
+                    else
+                        local index=#actions+1
+                        table.insert(actions,{button=b,action=choose,y=y,height=h})
+                        c:connect(b,b.MouseEnter,function()
+                            if selectedIndex>0 then actions[selectedIndex].button.BackgroundTransparency=1 end
+                            selectedIndex=index;b.BackgroundTransparency=0
+                        end)
+                        c:connect(b,b.MouseLeave,function() if selectedIndex==index then b.BackgroundTransparency=1;selectedIndex=0 end end)
+                        c:connect(b,b.SelectionGained,function()
+                            if selectedIndex>0 then actions[selectedIndex].button.BackgroundTransparency=1 end
+                            selectedIndex=index;b.BackgroundTransparency=0
+                        end)
+                        c:connect(b,b.SelectionLost,function() if selectedIndex==index then b.BackgroundTransparency=1;selectedIndex=0 end end)
+                    end
+                    y=y+h+3;count=count+1
+                end
+            end
+            if count==0 then caption(c,scroll,o.EmptyText or "No results",4,0,nil,32) end
+            scroll.CanvasPosition=Vector2.new(0,0); scroll.CanvasSize=UDim2.fromOffset(0,math.max(34,y))
+        end
+        local function move(delta)
+            if #actions==0 then return end
+            if selectedIndex>0 then actions[selectedIndex].button.BackgroundTransparency=1 end
+            selectedIndex=(selectedIndex==0 and (delta==1 and 1 or #actions)) or ((selectedIndex-1+delta)%#actions+1)
+            local entry=actions[selectedIndex];entry.button.BackgroundTransparency=0
+            local y=entry.y;local top=scroll.CanvasPosition.Y;local bottom=top+scroll.AbsoluteSize.Y
+            if y<top then scroll.CanvasPosition=Vector2.new(0,y)
+            elseif y+entry.height>bottom then scroll.CanvasPosition=Vector2.new(0,y+entry.height-scroll.AbsoluteSize.Y) end
+        end
+        self._refreshChoices=function() render(true) end
+        render(true)
+        c:connect(card,UIS.InputBegan,function(i)
+            if not self:IsOpen() or not card.Parent then return end
+            if query and not query:IsFocused() then return end
+            if i.KeyCode==Enum.KeyCode.Down then move(1)
+            elseif i.KeyCode==Enum.KeyCode.Up then move(-1)
+            elseif not query and i.KeyCode==Enum.KeyCode.Return then
+                local target=actions[selectedIndex>0 and selectedIndex or 1];if target then target.action() end
+            end
+        end)
+        if query then
+            c:connect(query,query:GetPropertyChangedSignal("Text"),render)
+            c:connect(query,query.FocusLost,function(enter)
+                local target=actions[selectedIndex>0 and selectedIndex or 1]
+                if enter and target and self:IsOpen() then target.action() end
+            end)
+            if not UIS.TouchEnabled and query.CaptureFocus then query:CaptureFocus() end
+        end
+    end)
+    if selectLike then
+        a.Trigger.TextXAlignment=Enum.TextXAlignment.Left
+        local padding=make(c,"UIPadding",a.Trigger,{PaddingLeft=UDim.new(0,10),PaddingRight=UDim.new(0,29)})
+        local caret=caption(c,a.Root,"⌄",0,0,UDim2.fromOffset(24,36));caret.Position=UDim2.new(1,-25,0,0);caret.TextXAlignment=Enum.TextXAlignment.Center;c:bind(caret,"TextColor3","Muted")
+    end
+    function a:GetValue() return chosen end
+    function a:SetValue(v) chosen=v
+        if title=="Select" or title=="Combobox" then
+            self.Trigger.Text=o.TriggerText or o.Label or title
+            for _,item in ipairs(items) do local label,val=opt(item);if val==v then self.Trigger.Text=label;break end end
+        end
+        if self:IsOpen() and self._refreshChoices then self._refreshChoices() end
+    end
+    function a:SetOptions(v)
+        items=v or {};updateHeight();self:SetValue(chosen)
+        if self:IsOpen() and self._reflowPopup then self._reflowPopup() end
+    end
+    if chosen~=nil then a:SetValue(chosen) end
+    if context then
+        c:connect(a.Root,a.Trigger.InputEnded,function(i)
+            if i.UserInputType==Enum.UserInputType.MouseButton2 then a:Open(Vector2.new(i.Position.X,i.Position.Y)) end
+        end)
+    end
+    if title=="Command palette" and o.Shortcut~=false then
+        c:connect(a.Root,UIS.InputBegan,function(input,processed)
+            if not processed and visibleChain(a.Trigger) and input.KeyCode==Enum.KeyCode.K and (UIS:IsKeyDown(Enum.KeyCode.LeftControl) or UIS:IsKeyDown(Enum.KeyCode.RightControl)) then if a:IsOpen() then a:Close() else a:Open() end end
+        end)
+    end
+    return a
+end
+function M.Select(c,p,o) return choices(c,p,o,"Select",false,false) end
+function M.Dropdown(c,p,o) return choices(c,p,o,"Dropdown",false,false) end
+function M.Combobox(c,p,o) return choices(c,p,o,"Combobox",true,false) end
+function M.ContextMenu(c,p,o) return choices(c,p,o,"Context menu",false,true) end
+function M.CommandPalette(c,p,o) return choices(c,p,o,"Command palette",true,false) end
+local function dialog(c,p,o,title,kind)
+    o=table.clone(o or {}); if not o.Height and kind~="drawer" then o.Height=210 end
+    return setup(c,p,o,title,kind,function(card,self)
+        local heading=caption(c,card,o.Title or title,16,10,UDim2.new(1,-54,0,30));c:font(heading,Enum.Font.GothamMedium);heading.TextSize=16
+        local cross=button(c,card,"×",0,0,UDim2.fromOffset(28,28),28,function() self:Close() end)
+        cross.Position=UDim2.new(1,-38,0,10);cross.BackgroundTransparency=1;cross.TextSize=18
+        local hideFooter=o.HideFooter==true and not (title=="Alert dialog" or o.OnConfirm or o.ConfirmText)
+        local body=make(c,"ScrollingFrame",card,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,AutomaticCanvasSize=Enum.AutomaticSize.Y,CanvasSize=UDim2.new(),Position=UDim2.fromOffset(12,48),Size=UDim2.new(1,-24,1,hideFooter and -60 or -104)})
+        if o.Render then o.Render(body,self) else
+            local label=caption(c,body,o.Description or o.Content or "",0,0,nil,0);label.AutomaticSize=Enum.AutomaticSize.Y;c:bind(label,"TextColor3","Muted")
+        end
+        if hideFooter then return end
+        local hasConfirm=title=="Alert dialog" or o.OnConfirm or o.ConfirmText
+        local cancel=outline(c,button(c,card,o.CancelText or "Close",0,0,UDim2.new(0.47,-10,0,32),32,function() self:Close();if o.OnCancel then c:emit(o.OnCancel) end end))
+        cancel.Size=UDim2.fromOffset(94,32);cancel.Position=UDim2.new(1,hasConfirm and -216 or -106,1,-44)
+        if hasConfirm then
+            local confirm=button(c,card,o.ConfirmText or "Confirm",0,0,UDim2.fromOffset(104,32),32,function() self:Close();if o.OnConfirm then c:emit(o.OnConfirm) end end,true)
+            confirm.Position=UDim2.new(1,-116,1,-44)
+            if o.Destructive then c:bind(confirm,"BackgroundColor3","Danger") end
+        end
+    end)
+end
+function M.Modal(c,p,o) return dialog(c,p,o,"Modal","modal") end
+function M.AlertDialog(c,p,o) return dialog(c,p,o,"Alert dialog","modal") end
+function M.Drawer(c,p,o) return dialog(c,p,o,"Drawer","drawer") end
+M.Sheet=M.Drawer
+function M.Popover(c,p,o) return dialog(c,p,o,"Popover","menu") end
+function M.HoverCard(c,p,o)
+    o=table.clone(o or {});o.PassThrough=true
+    if o.HideFooter==nil then o.HideFooter=true end
+    o.Height=o.Height or 160
+    local a=dialog(c,p,o,"Hover card","menu")
+    local generation=0;local over=false;local closing=false
+    local function cancelClose() generation=generation+1;closing=false end
+    local function scheduleClose()
+        if closing then return end
+        generation=generation+1;local g=generation;closing=true
+        task.delay(o.CloseDelay or 0.2,function()
+            if generation==g then closing=false;if not over and a:IsOpen() then a:Close() end end
+        end)
+    end
+    c:connect(a.Root,a.Trigger.MouseEnter,function()
+        over=true;cancelClose();local g=generation
+        task.delay(o.OpenDelay or 0.25,function()
+            if generation==g and over and a.Root.Parent then a:Open() end
+        end)
+    end)
+    c:connect(a.Root,a.Trigger.MouseLeave,function() over=false;if a:IsOpen() then scheduleClose() else cancelClose() end end)
+    local function trackHover(i)
+        if i.UserInputType~=Enum.UserInputType.MouseMovement or not a:IsOpen() then return end
+        local card=a._portalCard
+        if not card then return end
+        local function inside(obj)
+            local pos,size=obj.AbsolutePosition,obj.AbsoluteSize;local x,y=i.Position.X,i.Position.Y
+            return x>=pos.X-8 and x<=pos.X+size.X+8 and y>=pos.Y-8 and y<=pos.Y+size.Y+8
+        end
+        if inside(card) or inside(a.Trigger) then over=true;cancelClose()
+        else over=false;scheduleClose() end
+    end
+    local open,close=a.Open,a.Close
+    local motion
+    function a:Open(...)
+        open(self,...)
+        if self:IsOpen() and not motion then motion=UIS.InputChanged:Connect(trackHover) end
+    end
+    function a:Close(...)
+        if motion then motion:Disconnect();motion=nil end
+        close(self,...)
+    end
+    a._onExternalClosed=function() if motion then motion:Disconnect();motion=nil end end
+    c:connect(a.Root,a.Root.Destroying,a._onExternalClosed)
+    c:connect(a.Root,a.Root.Destroying,cancelClose)
+    if a:IsOpen() then motion=UIS.InputChanged:Connect(trackHover) end
+    return a
+end
+-- Compact help affordance: native icon, delayed hover/focus, pinned click.
+-- No full-screen blocker, remote asset, permanent global pointer listener,
+-- or duplicate layer; the same exclusive portal handles bounds and Escape.
+function M.InfoTip(c,p,o)
+    o=table.clone(o or {})
+    local iconSize=math.clamp(tonumber(o.IconSize) or 24,18,48)
+    o.PassThrough=true;o.Width=o.Width or 260;o.Height=o.Height or 104
+    o.Align=o.Align or "center";o.FlexibleHeight=true
+    local a=owner(c,p,o,"InfoTip")
+    a.Root.Size=UDim2.fromOffset(iconSize,iconSize)
+    a.Trigger=button(c,a.Root,"",0,0,UDim2.fromScale(1,1),iconSize,nil,false,true)
+    local b=a.Trigger;b.Name="InfoTrigger";b.Active=true;b.Selectable=true
+    b.BackgroundTransparency=1;c:bind(b,"BackgroundColor3","Hover")
+    c:radius(b,math.floor(iconSize/2))
+    local ring=make(c,"Frame",b,{Name="InfoIconRing",Size=UDim2.fromOffset(15,15),Position=UDim2.new(.5,-7.5,.5,-7.5),BackgroundTransparency=1,Active=false})
+    c:radius(ring,8);local rim=c:stroke(ring,"Muted");rim.Thickness=1.3
+    local dot=make(c,"Frame",ring,{Name="InfoIconDot",Size=UDim2.fromOffset(2,2),Position=UDim2.new(.5,-1,0,3),BorderSizePixel=0,Active=false},{BackgroundColor3="Muted"})
+    c:radius(dot,1)
+    local stem=make(c,"Frame",ring,{Name="InfoIconStem",Size=UDim2.fromOffset(2,5),Position=UDim2.new(.5,-1,0,7),BorderSizePixel=0,Active=false},{BackgroundColor3="Muted"})
+    c:radius(stem,1)
+    local pinned=false;local hovering=false;local focused=false;local dismissed=false;local generation=0
+    local motion,outside,keyInput
+    local function paint()
+        if not b.Parent then return end
+        local highlighted=pinned or hovering or focused
+        b.BackgroundTransparency=highlighted and .18 or 1
+        local token=highlighted and "Text" or "Muted"
+        c:bind(rim,"Color",token);c:bind(dot,"BackgroundColor3",token);c:bind(stem,"BackgroundColor3",token)
+    end
+    portal(c,a,o,function(card,self)
+        local heading=caption(c,card,o.Title or "Information",12,8,UDim2.new(1,-24,0,22));heading.TextSize=13;c:font(heading,"SemiBold")
+        local body=make(c,"ScrollingFrame",card,{Name="InfoBody",BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,AutomaticCanvasSize=Enum.AutomaticSize.Y,CanvasSize=UDim2.new(),Position=UDim2.fromOffset(12,34),Size=UDim2.new(1,-24,1,-42)})
+        if o.Render then o.Render(body,self)
+        else
+            local label=caption(c,body,o.Description or o.Content or o.Text or "",0,0,nil,0)
+            label.AutomaticSize=Enum.AutomaticSize.Y;label.TextSize=12;c:bind(label,"TextColor3","Muted")
+        end
+    end,"menu")
+    local baseOpen,baseClose=a.Open,a.Close
+    local function detach()
+        if motion then motion:Disconnect();motion=nil end
+        if outside then outside:Disconnect();outside=nil end
+    end
+    local function inside(obj,input,padding)
+        if not obj or not obj.Parent or not input.Position then return false end
+        local pos,size=obj.AbsolutePosition,obj.AbsoluteSize
+        local x,y=input.Position.X,input.Position.Y
+        return x>=pos.X-padding and x<=pos.X+size.X+padding and y>=pos.Y-padding and y<=pos.Y+size.Y+padding
+    end
+    local function scheduleClose()
+        generation+=1;local g=generation
+        task.delay(o.CloseDelay or .18,function()
+            if generation==g and not pinned and not hovering and not focused and a:IsOpen() then a:Close() end
+        end)
+    end
+    local function attach()
+        if not a:IsOpen() or motion then return end
+        motion=UIS.InputChanged:Connect(function(input)
+            if input.UserInputType~=Enum.UserInputType.MouseMovement or not a:IsOpen() or pinned then return end
+            local hit=inside(b,input,6) or inside(a._portalCard,input,6)
+            if hit~=hovering then
+                hovering=hit;paint()
+                if hit then generation+=1 else scheduleClose() end
+            end
+        end)
+        outside=UIS.InputBegan:Connect(function(input)
+            if not a:IsOpen() or o.DismissOnOutside==false then return end
+            local ty=input.UserInputType
+            if ty==Enum.UserInputType.MouseButton1 or ty==Enum.UserInputType.Touch then
+                if not inside(b,input,0) and not inside(a._portalCard,input,0) then
+                    dismissed=true;a:Close()
+                end
+            end
+        end)
+    end
+    function a:IsPinned() return pinned and self:IsOpen() end
+    function a:Open()
+        generation+=1
+        baseOpen(self)
+        if self:IsOpen() then pinned=true;attach() end
+        paint()
+    end
+    function a:Close()
+        generation+=1;pinned=false;detach()
+        baseClose(self);paint()
+    end
+    function a:SetPinned(value)
+        if value then self:Open() else self:Close() end
+        return self:IsPinned()
+    end
+    a._onExternalClosed=function() pinned=false;generation+=1;detach();paint() end
+    local function activate()
+        if a:IsPinned() then dismissed=true;a:Close() else dismissed=false;a:Open() end
+    end
+    c:connect(a.Root,b.Activated,activate)
+    local function scheduleOpen()
+        generation+=1;local g=generation
+        if dismissed or a:IsOpen() then return end
+        task.delay(o.OpenDelay or .3,function()
+            if generation==g and not dismissed and (hovering or focused) and visibleChain(b) then
+                baseOpen(a);attach();paint()
+            end
+        end)
+    end
+    c:connect(a.Root,b.MouseEnter,function() hovering=true;dismissed=false;paint();scheduleOpen() end)
+    c:connect(a.Root,b.MouseLeave,function() hovering=false;dismissed=false;paint();if not pinned then scheduleClose() end end)
+    c:connect(a.Root,b.SelectionGained,function()
+        focused=true;dismissed=false;paint();scheduleOpen()
+        if keyInput then keyInput:Disconnect() end
+        keyInput=UIS.InputBegan:Connect(function(input)
+            if focused and visibleChain(b) and (input.KeyCode==Enum.KeyCode.Return or input.KeyCode==Enum.KeyCode.Space) and (not UIS.GetFocusedTextBox or UIS:GetFocusedTextBox()==nil) then activate() end
+        end)
+    end)
+    c:connect(a.Root,b.SelectionLost,function()
+        focused=false;dismissed=false
+        if keyInput then keyInput:Disconnect();keyInput=nil end
+        paint();if not pinned then scheduleClose() end
+    end)
+    c:connect(a.Root,a.Root.Destroying,function()
+        generation+=1;detach()
+        if keyInput then keyInput:Disconnect();keyInput=nil end
+    end)
+    if o.DefaultOpen then a:Open() end
+    return a
+end
+M.InfoButton=M.InfoTip
+local monthNames={"January","February","March","April","May","June","July","August","September","October","November","December"}
+local function days(y,m) return ({31,(y%4==0 and (y%100~=0 or y%400==0)) and 29 or 28,31,30,31,30,31,31,30,31,30,31})[m] end
+local function valid(y,m,d) return type(y)=="number" and y%1==0 and y>=1 and y<=9999 and type(m)=="number" and m%1==0 and m>=1 and m<=12 and type(d)=="number" and d%1==0 and d>=1 and d<=days(y,m) end
+local function iso(y,m,d) return string.format("%04d-%02d-%02d",y,m,d) end
+local function parse(s)
+    if type(s)~="string" then return nil end
+    local y,m,d=s:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
+    y,m,d=tonumber(y),tonumber(m),tonumber(d)
+    if valid(y,m,d) then return y,m,d end
+end
+local function stepDate(y,m,d,delta)
+    while delta>0 do
+        local rest=days(y,m)-d
+        if delta<=rest then d=d+delta;break end
+        delta=delta-rest-1;d=1;m=m+1
+        if m>12 then m=1;y=y+1 end
+        if y>9999 then return 9999,12,31 end
+    end
+    return y,m,d
+end
+function M.Calendar(c,p,o)
+    o=o or {}; local a=owner(c,p,o,"Calendar"); a.Root.Size=UDim2.new(1,0,0,260)
+    local dt=DateTime.now():ToLocalTime();local today=iso(dt.Year,dt.Month,dt.Day)
+    local y,m,d=parse(o.Value);local selected=y and iso(y,m,d) or nil;y=y or dt.Year;m=m or dt.Month
+    local view="days";local page=math.floor((y-1)/12)*12+1
+    local function choose(value)
+        a:SetValue(value);if o.OnChanged then c:emit(o.OnChanged,value) end
+    end
+    local function refresh()
+        a.Root:ClearAllChildren()
+        button(c,a.Root,"‹",0,0,UDim2.fromOffset(30,30),30,function()
+            if view=="years" then page=math.max(1,page-12)
+            elseif view=="months" then y=math.max(1,y-1)
+            else a:MoveMonth(-1);return end
+            refresh()
+        end)
+        local fwd=button(c,a.Root,"›",0,0,UDim2.fromOffset(30,30),30,function()
+            if view=="years" then page=math.min(9997,page+12)
+            elseif view=="months" then y=math.min(9999,y+1)
+            else a:MoveMonth(1);return end
+            refresh()
+        end);fwd.Position=UDim2.new(1,-30,0,0)
+        local mb=button(c,a.Root,monthNames[m],34,0,UDim2.new(0.5,-36,0,30),30,function() view=view=="months" and "days" or "months";refresh() end)
+        local yb=button(c,a.Root,tostring(y),0,0,UDim2.new(0.5,-36,0,30),30,function() page=math.floor((y-1)/12)*12+1;view=view=="years" and "days" or "years";refresh() end);yb.Position=UDim2.new(0.5,2,0,0)
+        mb.BackgroundTransparency=1;yb.BackgroundTransparency=1
+        if view~="days" then
+            local heading=caption(c,a.Root,view=="years" and (page.." – "..math.min(9999,page+11)) or tostring(y),0,31,nil,20);heading.TextXAlignment=Enum.TextXAlignment.Center
+            for i=1,12 do
+                local val=view=="years" and page+i-1 or i
+                if view~="years" or val<=9999 then
+                    local b=button(c,a.Root,view=="years" and tostring(val) or monthNames[val]:sub(1,3),0,0,UDim2.new(1/3,-4,0,41),41,function()
+                        if view=="years" then y=val;view="months" else m=val;view="days" end;refresh()
+                    end,val==(view=="years" and y or m))
+                    b.Position=UDim2.new(((i-1)%3)/3,2,0,54+math.floor((i-1)/3)*45)
+                end
+            end
+        else
+            for i,n in ipairs({"Su","Mo","Tu","We","Th","Fr","Sa"}) do
+                local t=caption(c,a.Root,n,0,0,UDim2.new(1/7,0,0,22));t.Position=UDim2.new((i-1)/7,0,0,31);t.TextXAlignment=Enum.TextXAlignment.Center;c:bind(t,"TextColor3","Muted");t.TextSize=11
+            end
+            local yy=y-(m<3 and 1 or 0);local first=(yy+math.floor(yy/4)-math.floor(yy/100)+math.floor(yy/400)+({0,3,2,5,0,3,5,1,4,6,2,4})[m]+1)%7
+            for i=0,41 do
+                local n=i-first+1;local Y,mo=y,m
+                if n<1 then mo=mo-1;if mo<1 then Y=Y-1;mo=12 end;n=n+days(Y,mo)
+                elseif n>days(y,m) then n=n-days(y,m);mo=mo+1;if mo>12 then mo=1;Y=Y+1 end end
+                if valid(Y,mo,n) then
+                    local value=iso(Y,mo,n)
+                    local b=button(c,a.Root,n,0,0,UDim2.new(1/7,-3,0,27),27,function() choose(value) end,selected==value)
+                    b.Position=UDim2.new((i%7)/7,1,0,53+math.floor(i/7)*30)
+                    if selected~=value then b.BackgroundTransparency=1 end
+                    if mo~=m and selected~=value then c:bind(b,"TextColor3","Muted") end
+                    if value==today and value~=selected then c:stroke(b,"Primary") end
+                end
+            end
+        end
+        local tb=outline(c,button(c,a.Root,"Today",0,234,UDim2.new(1,0,0,24),24,function() choose(today) end))
+        tb.TextSize=12
+    end
+    function a:MoveMonth(delta)
+        local idx=math.clamp((y-1)*12+m-1+math.floor(delta),0,9999*12-1)
+        y=math.floor(idx/12)+1;m=idx%12+1;refresh()
+    end
+    function a:GetValue() return selected end
+    function a:SetValue(s)
+        local Y,mo,day=parse(s); assert(Y,"expected YYYY-MM-DD")
+        y,m=Y,mo;selected=iso(y,m,day);view="days";refresh()
+    end
+    refresh();return a
+end
+M.DateCalendar=M.Calendar
+function M.DatePicker(c,p,o)
+    o=table.clone(o or {});o.Height=o.Height or 316;o.Width=o.Width or 320
+    local value=o.Value;local placeholder=o.TriggerText or "Choose date";o.TriggerText=value or placeholder
+    local a=setup(c,p,o,"Date picker","menu",function(card,self)
+        local function commit(v)
+            value=v;self.Trigger.Text=v or placeholder;self:Close();if o.OnChanged then c:emit(o.OnChanged,v) end
+        end
+        local cal=M.Calendar(c,card,{Value=value,OnChanged=commit})
+        cal.Root.Position=UDim2.fromOffset(8,8);cal.Root.Size=UDim2.new(1,-16,0,260)
+        local dt=DateTime.now():ToLocalTime()
+        local presets={{"Tomorrow",iso(stepDate(dt.Year,dt.Month,dt.Day,1))},{"+7 days",iso(stepDate(dt.Year,dt.Month,dt.Day,7))},{"Clear",nil}}
+        for i,preset in ipairs(presets) do
+            local b=button(c,card,preset[1],0,0,UDim2.new(1/3,-10,0,29),29,function() commit(preset[2]) end);b.Position=UDim2.new((i-1)/3,8,0,276);b.TextSize=12
+        end
+    end)
+    function a:GetValue() return value end
+    function a:SetValue(v) assert(v==nil or parse(v),"expected YYYY-MM-DD or nil");value=v;self.Trigger.Text=v or placeholder;if self:IsOpen() then self:Close();self:Open() end end
+    return a
+end
+function M.FileUpload(c,p,o)
+    o=o or {};local a=owner(c,p,o,"FileUpload");a.Root.Size=UDim2.new(1,0,0,82)
+    local info=caption(c,a.Root,"No file selected",2,38,nil,24)
+    local track=make(c,"Frame",a.Root,{BorderSizePixel=0,Position=UDim2.fromOffset(2,66),Size=UDim2.new(1,-4,0,5)},{BackgroundColor3="Secondary"})
+    local fill=make(c,"Frame",track,{BorderSizePixel=0,Size=UDim2.fromScale(0,1)},{BackgroundColor3="Primary"})
+    local metadata,progress=nil,0
+    function a:SetFile(file)
+        assert(file==nil or (type(file)=="table" and type(file.Name)=="string"),"expected {Name, Size?} or nil")
+        metadata=file and {Name=file.Name,Size=file.Size} or nil
+        info.Text=metadata and (metadata.Name..(metadata.Size and (" · "..tostring(metadata.Size).." bytes") or "")) or "No file selected"
+        self:SetProgress(0);if o.OnChanged then c:emit(o.OnChanged,self:GetFile()) end
+    end
+    function a:GetFile() return metadata and table.clone(metadata) or nil end
+    function a:SetProgress(n) progress=math.clamp(n,0,1);fill.Size=UDim2.fromScale(progress,1) end
+    function a:GetProgress() return progress end
+    a.Trigger=button(c,a.Root,o.Label or "Select item",0,0,UDim2.new(1,0,0,34),34,function() if o.OnRequest then c:emit(o.OnRequest,a) end end)
+    if o.Value then a:SetFile(o.Value) end
+    return a
+end
+function M.Toast(c,p,o)
+    o=o or {}; local a=owner(c,p,o,"Toast");local openRoot=nil;local generation=0
+    function a:Close()
+        generation=generation+1
+        if openRoot then openRoot:Destroy();openRoot=nil end
+    end
+    function a:Show(message)
+        self:Close();local g=generation
+        local host=c.overlay:FindFirstChild("ToastStack")
+        if not host then
+            host=make(c,"Frame",c.overlay,{Name="ToastStack",BackgroundTransparency=1,ZIndex=130,AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-8,1,-8),Size=UDim2.new(0.92,0,1,-16)})
+            make(c,"UISizeConstraint",host,{MaxSize=Vector2.new(342,100000)})
+            make(c,"UIListLayout",host,{VerticalAlignment=Enum.VerticalAlignment.Bottom,Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder})
+        end
+        local item=make(c,"Frame",host,{BorderSizePixel=0,Size=UDim2.new(1,0,0,80)},{BackgroundColor3="Elevated"});openRoot=item
+        c:radius(item,8);c:stroke(item,"Border")
+        local scale=make(c,"UIScale",item,{Scale=0.95});tween(c,scale,{Scale=1},0.16)
+        c:font(caption(c,item,o.Title or "Notification",10,4,UDim2.new(1,-56,0,26)),Enum.Font.GothamBold)
+        caption(c,item,message or o.Description or "",10,30,UDim2.new(1,-55,0,46))
+        local b=button(c,item,"×",0,0,UDim2.fromOffset(30,30),30,function() self:Close() end);b.Position=UDim2.new(1,-36,0,6)
+        local sec=o.Duration or 4
+        if sec>0 then task.delay(sec,function() if g==generation then self:Close() end end) end
+    end
+    a.Trigger=button(c,a.Root,o.TriggerText or "Show notification",0,0,UDim2.fromScale(1,1),36,function() a:Show() end)
+    c:connect(a.Root,a.Root.Destroying,function() a:Close() end)
+    if o.DefaultOpen then a:Show() end
+    return a
+end
+-- Two-click inclusive date range; chronologically normalizes reverse selections.
+function M.DateRangePicker(c,p,o)
+    o=table.clone(o or {});o.Width=o.Width or 320;o.Height=o.Height or 308
+    local startDate,endDate
+    local function assign(first,last)
+        assert(not first or parse(first),"invalid Start date")
+        assert(not last or (first and parse(last)),"invalid End date")
+        if last and last<first then first,last=last,first end
+        startDate,endDate=first,last
+    end
+    local init=o.Value or {}
+    assign(init.Start,init.End)
+    local function summary()
+        if not startDate then return o.TriggerText or "Choose date range" end
+        return startDate.." – "..(endDate or "…")
+    end
+    local a=owner(c,p,o,"Date range")
+    a.Trigger=button(c,a.Root,summary(),0,0,UDim2.fromScale(1,1),36,function() a:Open() end)
+    portal(c,a,o,function(card,self)
+        local first=nil
+        local prompt=caption(c,card,"Choose the start date",8,2,nil,26)
+        local cal=M.Calendar(c,card,{Value=startDate,OnChanged=function(v)
+            if not first then first=v;prompt.Text="From "..v.." · Choose the end date";return end
+            assign(first,v);self.Trigger.Text=summary();self:Close()
+            if o.OnChanged then c:emit(o.OnChanged,{Start=startDate,End=endDate}) end
+        end})
+        cal.Root.Position=UDim2.fromOffset(8,32);cal.Root.Size=UDim2.new(1,-16,0,260)
+    end,"menu")
+    function a:GetValue() return {Start=startDate,End=endDate} end
+    function a:SetValue(v) v=v or {};assign(v.Start,v.End);self.Trigger.Text=summary();if self:IsOpen() then self:Close();self:Open() end end
+    if o.DefaultOpen then a:Open() end
+    return a
+end
+M.Dialog=M.Modal
+M.ContextMenuBox=M.ContextMenu
+M.DropdownMenu=M.Dropdown
+M.FileDropzone=M.FileUpload
+M.ToastCard=M.Toast
+return M
+
+end)())
+
+-- ===== Charts =====
+register((function()
+-- Native charts. All coordinates below are pixels in the current plot rectangle.
+local M = {}
+local pi, sin, cos, abs = math.pi, math.sin, math.cos, math.abs
+local colors = {"Chart1","Chart2","Chart3","Chart4","Chart5","Secondary"}
+local function num(v,d)
+	return type(v)=="number" and v==v and abs(v)<math.huge and v or d
+end
+-- Uniform-spacing monotone cubic interpolation, with harmonic tangents.
+-- Opposing secants imply an extremum and therefore zero tangent.
+local function tangent(a,b)
+	if a*b<=0 then return 0 end
+	return 2*a*b/(a+b)
+end
+local function curve(y0,y1,y2,y3,t)
+	local d=y2-y1
+	local m1=tangent(y1-y0,d)
+	local m2=tangent(d,y3-y2)
+	local t2,t3=t*t,t*t*t
+	local y=(2*t3-3*t2+1)*y1+(t3-2*t2+t)*m1+(-2*t3+3*t2)*y2+(t3-t2)*m2
+	return math.clamp(y,math.min(y1,y2),math.max(y1,y2))
+end
+
+local function make(kind,ctx,parent,o)
+	o=o or {}
+	local root=ctx:frame(parent,{Name=kind,Size=UDim2.new(1,0,0,math.clamp(num(o.Height or o.height,270),100,600)),ClipsDescendants=true},"Surface")
+	ctx:radius(root,12)
+	ctx:stroke(root,"Border")
+	local heading=ctx:text(root,tostring(o.Title or o.title or kind),{Name="ChartTitle",Position=UDim2.fromOffset(16,12),Size=UDim2.new(1,-32,0,20),TextSize=14,TextXAlignment=Enum.TextXAlignment.Left},"Text")
+	if ctx.font then ctx:font(heading,"SemiBold") end
+	local subtitle,metric,trend,trendText
+	if o.Subtitle then subtitle=ctx:text(root,tostring(o.Subtitle),{Name="ChartSubtitle",Position=UDim2.fromOffset(16,34),Size=UDim2.new(1,-32,0,18),TextSize=12,TextTruncate=Enum.TextTruncate.AtEnd},"Muted") end
+	if o.Metric then
+		metric=ctx:text(root,tostring(o.Metric),{Name="ChartMetric",Position=UDim2.fromOffset(16,52),Size=UDim2.fromOffset(142,32),TextSize=24,TextXAlignment=Enum.TextXAlignment.Left},"Text");if ctx.font then ctx:font(metric,"SemiBold") end
+		if o.Trend then
+			local tone=tostring(o.Trend):sub(1,1)=="-" and "Danger" or "Success"
+			trend=ctx:frame(root,{Name="ChartTrend",Position=UDim2.fromOffset(161,57),Size=UDim2.fromOffset(70,20),BackgroundTransparency=.9},tone);ctx:radius(trend,10)
+			trendText=ctx:text(trend,tostring(o.Trend),{Name="ChartTrendText",Size=UDim2.fromScale(1,1),TextSize=11,TextXAlignment=Enum.TextXAlignment.Center},tone);if ctx.font then ctx:font(trendText,Enum.Font.GothamMedium) end
+		end
+	end
+	local headerHeight=o.Metric and 94 or o.Subtitle and 61 or 46
+	local hairline=ctx:frame(root,{Name="ChartHeaderRule",Position=UDim2.new(0,16,0,headerHeight-5),Size=UDim2.new(1,-32,0,1),BackgroundTransparency=.35,Visible=metric~=nil},"Border")
+	local plot=ctx:frame(root,{Name="Plot",Position=UDim2.fromOffset(12,headerHeight),Size=UDim2.new(1,-24,1,-headerHeight-26),BackgroundTransparency=1,ClipsDescendants=true},"Surface")
+	local tip=ctx:text(root,"",{Name="ChartReadout",Position=UDim2.new(0,16,1,-23),Size=UDim2.new(1,-32,0,18),TextSize=11,TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd},"Muted")
+	local h={Root=root}
+	local data=o.Data or o.data or {}
+	if kind=="GaugeChart" and type(data)=="table" and #data==0 then data={o.Value or o.value or 0} end
+	local layer, hits, pending, dead=nil,{},false,false
+ local revision,lastRevision,lastW,lastH,lastBackground=0,-1,nil,nil,nil
+	local cursor,marker,queue,center,hoverTip
+	local timeframeCount=0
+	local buttons,buttonOrder={},{};local currentTimeframe=o.DefaultTimeframe;local timeGroup
+	local timeframes=o.Timeframes or o.timeframes
+	if type(timeframes)=="table" then
+		local keys={}
+		for k in pairs(timeframes) do if type(k)=="string" and type(timeframes[k])=="table" then table.insert(keys,k) end end
+		table.sort(keys,function(a,b) local x,y=tonumber(a:match("%d+")) or 0,tonumber(b:match("%d+")) or 0;if x==y then return a<b end;return x<y end)
+		timeframeCount=math.min(4,#keys)
+		if not currentTimeframe or not timeframes[currentTimeframe] then currentTimeframe=keys[1] end
+		if currentTimeframe then data=timeframes[currentTimeframe] end
+		local defaultIndex;for i,key in ipairs(keys) do if key==currentTimeframe then defaultIndex=i;break end end;if defaultIndex and defaultIndex>timeframeCount then keys[timeframeCount]=currentTimeframe end
+		if timeframeCount>0 then
+			timeGroup=ctx:frame(root,{Name="TimeframeGroup",Size=UDim2.fromOffset(timeframeCount*43+6,28)},"Background");ctx:radius(timeGroup,8);ctx:stroke(timeGroup,"Border")
+		end
+		for i=1,timeframeCount do
+			local key=keys[i]
+			local button=ctx:button(timeGroup,key,{Name="ChartTimeframe",Size=UDim2.fromOffset(41,22),Position=UDim2.fromOffset(3+(i-1)*43,3),TextSize=11,BackgroundTransparency=key==currentTimeframe and 0 or 1},key==currentTimeframe and "Secondary" or "Background")
+			ctx:radius(button,5);buttons[key]=button;buttonOrder[i]=button;ctx:bind(button,"TextColor3",key==currentTimeframe and "Text" or "Muted")
+			ctx:connect(root,button.Activated,function() h:SetTimeframe(key) end)
+		end
+	end
+	local function layoutHeader()
+		local w,ht=root.AbsoluteSize.X,root.AbsoluteSize.Y
+		local groupW=math.min(timeframeCount*43+6,math.max(30,w-32))
+		local compact=timeGroup~=nil and w>0 and w<groupW+168 and ht>=145
+		local extra=compact and 31 or 0
+		local reserve=timeGroup and not compact and groupW+8 or 0
+		heading.Size=UDim2.fromOffset(math.max(1,w-32-reserve),20)
+		if timeGroup then
+			timeGroup.Size=UDim2.fromOffset(groupW,28);timeGroup.Position=compact and UDim2.fromOffset(16,35) or UDim2.new(1,-16-groupW,0,10)
+			local step=math.max(1,(groupW-6)/timeframeCount)
+			for i,button in ipairs(buttonOrder) do
+				local x=3+math.floor((i-1)*step+.5);local nextX=3+math.floor(i*step+.5)
+				button.Position=UDim2.fromOffset(x,3);button.Size=UDim2.fromOffset(math.max(1,nextX-x-2),22)
+			end
+		end
+		if subtitle then subtitle.Position=UDim2.fromOffset(16,34+extra) end
+		local metricY=(subtitle and 54 or 36)+extra
+		if metric then
+			metric.Position=UDim2.fromOffset(16,metricY)
+			local metricW=math.max(48,math.min(142,w-32-(trend and 78 or 0)));metric.Size=UDim2.fromOffset(metricW,32)
+			if trend then trend.Position=UDim2.fromOffset(16+metricW+4,metricY+6) end
+		end
+		local target=(metric and (metricY+40) or (subtitle and 61+extra or 46+extra))
+		-- Preserve at least a small plot when the caller deliberately requests a tiny chart.
+		headerHeight=math.min(target,math.max(40,ht-55))
+		if metric then metric.Visible=headerHeight>=metricY+32;if trend then trend.Visible=metric.Visible and w>=150 end end
+		if subtitle then subtitle.Visible=headerHeight>=34+extra+18 end
+		hairline.Visible=metric~=nil and metric.Visible;hairline.Position=UDim2.new(0,16,0,headerHeight-5)
+		plot.Position=UDim2.fromOffset(12,headerHeight);plot.Size=UDim2.new(1,-24,1,-headerHeight-26)
+	end
+	layoutHeader()
+	-- Inactive mounted tabs do not spend hundreds of GUI allocations while
+	-- another tab's window is being resized. A visibility signal catches up once.
+	local function visible()
+		local node=root
+		while node do
+			if node.IsA and ((node:IsA("GuiObject") and node.Visible==false) or (node:IsA("ScreenGui") and node.Enabled==false)) then return false end
+			node=node.Parent
+		end
+		return true
+	end
+	local function draw()
+		if dead or not visible() then return end
+		local w,ht=plot.AbsoluteSize.X,plot.AbsoluteSize.Y
+		if w<2 or ht<2 then return end
+		local background=kind=="AreaChart" and root.BackgroundColor3 or nil
+		if w==lastW and ht==lastH and revision==lastRevision and background==lastBackground then return end
+		lastW,lastH,lastRevision,lastBackground=w,ht,revision,background
+		if layer then layer:Destroy() end
+		cursor,marker,center,hoverTip=nil,nil,nil,nil
+		layer=ctx:frame(plot,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1},"Surface")
+		hits={}
+		local rows={}
+		local src=type(data)=="table" and data or {data}
+		local series=src.Series or src.series or o.Series
+		if kind=="DepthChart" and (src.Bids or src.Asks) then
+			series={{Name="Bid",Data=src.Bids or {},Color="Success"},{Name="Ask",Data=src.Asks or {},Color="Danger"}}
+		end
+		local limit=kind=="HeatmapChart" and 128 or 48
+		local function push(item,i)
+			local t=type(item)=="table" and item or {}
+			local v=num(t.value or t.Value or t.y or t.close or t.Close or item,0)
+			local label=tostring(t.label or t.Label or t.name or t.Name or t.date or i)
+			local c=t.color or t.Color or colors[1+(i-1)%#colors]
+			table.insert(rows,{v=v,label=label,c=c,t=t})
+		end
+		if kind=="HeatmapChart" and type(src[1])=="table" and src[1][1]~=nil then
+			for y,row in ipairs(src) do
+				if #rows>=limit then break end
+				if type(row)=="table" then for x,v in ipairs(row) do
+					if #rows>=limit then break end
+					push({label=y..", "..x,value=v,x=x,yIndex=y},#rows+1)
+				end end
+			end
+		else
+			for i=1,math.min(#src,limit) do push(src[i],i) end
+		end
+		local n=#rows
+		tip.Text=n==0 and not series and "No data" or ""
+		if n==0 and not series then return end
+		local function rect(x,y,a,b,col,rot,alpha,z)
+			local custom=typeof(col)=="Color3"
+			local token=type(col)=="string" and ctx.tokens[col] and col or "Primary"
+			local props={BorderSizePixel=0,Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(math.max(1,a),math.max(1,b)),Rotation=rot or 0,BackgroundTransparency=alpha or 0,ZIndex=z or 1}
+			if custom then props.BackgroundColor3=col;return ctx:create("Frame",layer,props) end
+			return ctx:frame(layer,props,token)
+		end
+		local function line(x,y,X,Y,col,thick)
+			local dx,dy=X-x,Y-y
+			local len=math.sqrt(dx*dx+dy*dy)
+			rect((x+X-len)/2,(y+Y-thick)/2,len,thick,col,math.deg(math.atan2(dy,dx)))
+		end
+		local function hit(x,y,r,extra,a,b)
+			table.insert(hits,{x=x,y=y,a=a,b=b,s=r.label..": "..(extra or tostring(r.v)),r=r})
+		end
+		local lo,hi=0,0
+		for _,r in ipairs(rows) do lo=math.min(lo,r.v,num(r.t.low or r.t.Low,r.v)); hi=math.max(hi,r.v,num(r.t.high or r.t.High,r.v)) end
+		if kind=="CandlestickChart" and n>0 then
+			lo=math.huge;hi=-math.huge
+			for _,r in ipairs(rows) do
+				local t=r.t
+				lo=math.min(lo,r.v,num(t.low or t.Low,r.v),num(t.open or t.Open,r.v))
+				hi=math.max(hi,r.v,num(t.high or t.High,r.v),num(t.open or t.Open,r.v))
+			end
+			local span=math.max(1,hi-lo)*.05
+			lo=lo-span;hi=hi+span
+		end
+		if hi==lo then hi=lo+1 end
+		local left,right,top,bottom=0,w,3,ht-3
+		local cartesian=kind=="AreaChart" or kind=="LineChart" or kind=="BarChart" or kind=="DepthChart" or kind=="CandlestickChart"
+		if cartesian then left,right,top,bottom=math.min(48,w*.19),w-12,(series and 23 or 12),ht-23 end
+		if bottom<top then bottom=top+1 end
+		if right<left then right=left+1 end
+		local pw=right-left
+		local tickCount=4
+		local function niceScale()
+			local target=math.max(1e-12,hi-lo)/4
+			local power=10^math.floor(math.log10(target))
+			local ratio=target/power
+			local step=power*(ratio<=1 and 1 or ratio<=2 and 2 or ratio<=2.5 and 2.5 or ratio<=5 and 5 or 10)
+			lo=math.floor(lo/step)*step;hi=math.ceil(hi/step)*step
+			if hi<=lo then hi=lo+step end
+			tickCount=math.clamp(math.floor((hi-lo)/step+.5),1,6)
+		end
+		local function yy(v) return top+(bottom-top)*(1-(v-lo)/(hi-lo)) end
+		local function label(value,x,y,width,height,align)
+			local obj=ctx:text(layer,tostring(value),{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(width,height),TextSize=10,ZIndex=2,TextTruncate=Enum.TextTruncate.AtEnd,TextXAlignment=align or Enum.TextXAlignment.Center},"Muted")
+			obj.BackgroundTransparency=1
+			return obj
+		end
+		local function axisValue(v)
+			if type(o.AxisFormatter)=="function" then local ok,result=pcall(o.AxisFormatter,v);if ok and result~=nil then return tostring(result) end end
+			local mag=abs(v);local unit,div="",1
+			if mag>=1e12 then unit,div="T",1e12 elseif mag>=1e9 then unit,div="B",1e9 elseif mag>=1e6 then unit,div="M",1e6 elseif mag>=1e3 then unit,div="k",1e3 end
+			if div>1 then return (string.format("%.2f",v/div):gsub("0+$",""):gsub("%.$",""))..unit end
+			return string.format("%.3g",v)
+		end
+		local function grid(records)
+			for i=0,tickCount do
+				local y=top+(bottom-top)*i/tickCount
+				rect(left,y,pw,1,"Border",0,.42,2)
+				local tick=label(axisValue(hi-(hi-lo)*i/tickCount),0,y-7,math.max(1,left-6),14,Enum.TextXAlignment.Right);tick.Name="YAxisLabel"
+			end
+			local count=#records
+			local ticks=math.min(10,count,math.max(1,math.floor(pw/76)))
+			for j=1,ticks do
+				local i=math.floor(1+(count-1)*(j-1)/math.max(1,ticks-1)+.5)
+				local xx=left+(i-.5)*pw/math.max(1,count)
+				local t=records[i].t
+				local value=t.label or t.Label or t.date or i
+				local tw=math.min(76,pw/math.max(1,ticks));local tick=label(value,math.clamp(xx-tw/2,0,math.max(0,w-tw)),bottom+6,tw,14);tick.Name="XAxisLabel"
+			end
+		end
+		-- Each interval is subdivided into 2–10 monotone microsegments. Limit
+		-- total to 160 per series (and overall 640) even for very large plots.
+		local function smooth(points,c,fill,dash)
+			if #points==1 then ctx:radius(rect(points[1].x-3,points[1].y-3,6,6,c,0,0,3),3);return end
+			if #points<2 then return end
+			local segments=math.clamp(math.floor(160/(#points-1)),2,10)
+			for i=1,#points-1 do
+				local a,b=points[i],points[i+1]
+				local py=points[math.max(1,i-1)].y
+				local ny=points[math.min(#points,i+2)].y
+				local per=math.min(segments,math.max(2,math.ceil(abs(b.x-a.x)/4)))
+				local prevX,prevY=a.x,a.y
+				for j=1,per do
+					local f=j/per
+					local x=a.x+(b.x-a.x)*f
+					local y=curve(py,a.y,b.y,ny,f)
+					if fill then
+						local z=yy(0)
+						local my=(prevY+y)*.5
+						-- Adjacent opaque, pre-blended gradient strips avoid the dark/bright seams
+						-- of overlapping alpha-composited frames. Use a common horizontal pixel
+						-- partition; both the fill and its baseline have identical backing colors.
+						local sx,ex=math.floor(prevX+.5),math.floor(x+.5)
+						if ex>sx then
+							local surface=ctx.tokens.Surface
+							local seriesColor=typeof(c)=="Color3" and c or ctx.tokens[c] or ctx.tokens.Chart1
+							if typeof(surface)=="Color3" and typeof(seriesColor)=="Color3" and ColorSequence then
+								local strength=.12+.15*math.clamp(abs(z-my)/math.max(1,bottom-top),0,1)
+								local from=surface:Lerp(seriesColor,strength)
+								-- UIGradient multiplies the background. Choose the component-wise
+								-- maximum of both colors as its base so both endpoints are representable.
+								local base=Color3.new(math.max(from.R,surface.R),math.max(from.G,surface.G),math.max(from.B,surface.B))
+								local function factor(value)
+									return Color3.new(base.R>0 and value.R/base.R or 0,base.G>0 and value.G/base.G or 0,base.B>0 and value.B/base.B or 0)
+								end
+								local col=rect(sx,math.min(z,my),ex-sx+.2,abs(z-my),base,0,0,1)
+								ctx:create("UIGradient",col,{Rotation=my<z and 90 or -90,Color=ColorSequence.new(factor(from),factor(surface))})
+							else
+								local col=rect(sx,math.min(z,my),ex-sx,abs(z-my),c,0,.76,1)
+								if NumberSequence then ctx:create("UIGradient",col,{Rotation=my<z and 90 or -90,Transparency=NumberSequence.new(0,1)}) end
+							end
+						end
+					end
+					if not dash or j%4<=1 then
+						local dx,dy=x-prevX,y-prevY;local len=math.sqrt(dx*dx+dy*dy)
+						if len>.001 then
+							-- Half-pixel overlap eliminates joins without a UICorner per segment.
+							rect((prevX+x-len-1)/2,(prevY+y-2.5)/2,len+1,2.5,c,math.deg(math.atan2(dy,dx)),0,3)
+						end
+					end
+					prevX,prevY=x,y
+				end
+			end
+		end
+		local cx,cy,rr=w/2,ht/2,math.min(w,ht)*0.43
+		if kind=="RadialChart" then
+			local rings=math.min(n,5)
+			for i=1,rings do
+				local r=rows[i]
+				local radius=rr*(1-(i-1)*.155)
+				local thickness=math.max(2,rr*.105)
+				local percent=math.clamp(r.v/math.max(1e-9,num(o.Max,100)),0,1)
+				for j=1,72 do
+					local a=-pi/2+(j-.5)*2*pi/72
+					local x,y=cx+radius*cos(a),cy+radius*sin(a)
+					local arc=(radius+thickness/2)*2*pi/72+1
+					rect(x-arc/2,y-thickness/2,arc,thickness,j/72<=percent and r.c or "Border",math.deg(a)+90)
+					hit(x,y,r,string.format("%g (%.0f%%)",r.v,percent*100))
+				end
+			end
+			local txt=ctx:text(layer,string.format("%.0f%%",math.clamp(rows[1].v/math.max(1e-9,num(o.Max,100)),0,1)*100),{Position=UDim2.fromOffset(cx-25,cy-10),Size=UDim2.fromOffset(50,20),TextSize=16},"Text")
+		elseif kind=="GaugeChart" then
+			-- Allocate the baseline and value inside the plot. No rotated arc or tick
+			-- is allowed to consume the footer or extend outside the plot bounds.
+			if w<48 or ht<36 then tip.Text="Expand chart to view gauge";return end
+			local min,max=num(o.Min or o.min,0),num(o.Max or o.max,100)
+			if max<=min then max=min+1 end
+			local value=rows[1].v
+			local fraction=math.clamp((value-min)/(max-min),0,1)
+			local detailed=w>=180 and ht>=100
+			local gutter=detailed and 24 or 10
+			local footer=detailed and 36 or 20
+			local outer=math.min(w/2-gutter,ht-footer-gutter-2)
+			if outer<5 then tip.Text="Expand chart to view gauge";return end
+			local cy=math.floor((ht-footer+outer+gutter)/2)
+			local thickness=math.clamp(outer*.16,2,14)
+			local rr=outer-thickness/2-2
+			local steps=math.clamp(math.ceil(rr*math.pi/3),24,80)
+			local thresholds=o.Thresholds or {.6,.8}
+			local low=math.clamp(num(thresholds[1],.6),0,1)
+			local high=math.clamp(num(thresholds[2],.8),low,1)
+			for j=1,steps do
+				local f=(j-.5)/steps
+				local a=pi+pi*f
+				local x,y=cx+rr*cos(a),cy+rr*sin(a)
+				local color=f<low and "Success" or f<high and "Warning" or "Danger"
+				local arc=(rr+thickness/2)*pi/steps+.75
+				local segment=rect(x-arc/2,y-thickness/2,arc,thickness,color,math.deg(a)+90,if f<=fraction then .05 else .58,2)
+				segment.Name="GaugeArc"
+				hit(x,y,rows[1])
+			end
+			local count=detailed and 4 or 2
+			for j=0,count do
+				local f=j/count;local a=pi+pi*f
+				local ux,uy=cos(a),sin(a)
+				local tickR=outer+2
+				local tickEnd=outer+(detailed and 5 or 3)
+				local dx,dy=(tickEnd-tickR)*ux,(tickEnd-tickR)*uy
+				local tick=rect(cx+(tickR+tickEnd)*ux/2-math.sqrt(dx*dx+dy*dy)/2,cy+(tickR+tickEnd)*uy/2-.5,math.sqrt(dx*dx+dy*dy),1,"Muted",math.deg(a),.25,2)
+				tick.Name="GaugeTick"
+				if detailed or j==0 or j==count then
+					local tw=detailed and 38 or 22
+					local tx=cx+(outer+10)*ux-tw/2
+					local ty=cy+(outer+10)*uy-6
+					local scale=label(string.format("%.3g",min+(max-min)*f),math.clamp(tx,0,w-tw),math.clamp(ty,0,ht-12),tw,12)
+					scale.Name="GaugeScale"
+				end
+			end
+			local a=pi+pi*fraction
+			local ux,uy=cos(a),sin(a)
+			local dx,dy=ux*rr*.76,uy*rr*.76
+			local len=math.sqrt(dx*dx+dy*dy)
+			local needle=rect(cx+dx/2-len/2,cy+dy/2-1,len,2,"Text",math.deg(a),0,3)
+			needle.Name="GaugeNeedle"
+			local arrow=math.min(7,rr*.18)
+			for _,side in ipairs({-1,1}) do
+				local x,y=cx+dx,cy+dy
+				local ex,ey=x-arrow*ux+side*arrow*.55*(-uy),y-arrow*uy+side*arrow*.55*ux
+				local ax,ay=ex-x,ey-y
+				local length=math.sqrt(ax*ax+ay*ay)
+				local head=rect((x+ex-length)/2,(y+ey-2)/2,length,2,"Text",math.deg(math.atan2(ay,ax)),0,3)
+				head.Name="GaugeNeedle"
+			end
+			local pivot=rect(cx-4,cy-4,8,8,"Text",0,0,4);pivot.Name="GaugePivot";ctx:radius(pivot,4)
+			local valueW=math.min(w-4,128)
+			local valueH=detailed and 23 or 15
+			local txt=ctx:text(layer,tostring(o.DisplayValue or rows[1].t.DisplayValue or string.format("%g",value))..tostring(o.Unit or ""),{Position=UDim2.fromOffset(cx-valueW/2,math.min(ht-valueH,cy+5)),Size=UDim2.fromOffset(valueW,valueH),TextSize=detailed and 19 or 12,TextXAlignment=Enum.TextXAlignment.Center,ZIndex=4},"Text")
+			txt.Name="GaugeValue"
+		elseif kind=="DonutChart" then
+			local start=-pi/2
+			local sweep=2*pi
+			local thickness=math.max(3,rr*0.33)
+			local sum=0
+			for _,r in ipairs(rows) do sum=sum+math.max(0,r.v) end
+			local idx,cum=1,math.max(0,rows[1].v)
+			for j=1,96 do
+				local f=(j-.5)/96
+				while idx<n and sum*f>cum do idx=idx+1;cum=cum+math.max(0,rows[idx].v) end
+				local r=rows[idx]
+				local a=start+sweep*f
+				local x,y=cx+rr*cos(a),cy+rr*sin(a)
+				local color=r.c
+				if sum==0 then color="Border" end
+				local arc=(rr+thickness/2)*sweep/96+1
+				rect(x-arc/2,y-thickness/2,arc,thickness,color,math.deg(a)+90)
+				hit(x,y,r)
+			end
+				center=ctx:text(layer,string.format("%g",sum),{Position=UDim2.fromOffset(cx-40,cy-12),Size=UDim2.fromOffset(80,24),TextSize=16},"Text")
+				if w>rr*2+130 then
+					local lx=math.min(w-105,cx+rr+12)
+					for i=1,math.min(n,math.floor(ht/17),6) do
+						local r=rows[i]
+						rect(lx,(i-1)*17+4,8,8,r.c)
+						ctx:text(layer,r.label.." "..tostring(r.v),{Position=UDim2.fromOffset(lx+13,(i-1)*17),Size=UDim2.fromOffset(90,16),TextSize=10,TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd},"Muted")
+					end
+				end
+		elseif kind=="RadarChart" and not series then
+			local radar=true
+			for ring=1,3 do
+				for i=1,n do
+					local a=-pi/2+2*pi*(i-1)/n;local b=a+2*pi/n
+					line(cx+rr*ring/3*cos(a),cy+rr*ring/3*sin(a),cx+rr*ring/3*cos(b),cy+rr*ring/3*sin(b),"Border",1)
+				end
+			end
+			local lastX,lastY,firstX,firstY
+			for i,r in ipairs(rows) do
+				local a=-pi/2+2*pi*(i-1)/n
+				local ex,ey=cx+rr*cos(a),cy+rr*sin(a)
+				line(cx,cy,ex,ey,"Border",1)
+				local f=math.clamp((r.v-lo)/(hi-lo),0,1)
+				local x,y=cx+rr*f*cos(a),cy+rr*f*sin(a)
+				if radar then
+					if lastX then line(lastX,lastY,x,y,"Primary",2) else firstX,firstY=x,y end
+					lastX,lastY=x,y
+				else line(cx,cy,x,y,r.c,math.max(2,math.min(10,rr/n))) end
+				rect(x-2,y-2,4,4,radar and "Primary" or r.c);hit(x,y,r)
+			end
+			if radar and n>2 then line(lastX,lastY,firstX,firstY,"Primary",2) end
+		elseif kind=="TreemapChart" then
+			-- Ranked, weight-preserving binary partitions. The full leaf rectangle
+			-- represents the value; a <=1px inset separates colors visually.
+			local positive={}
+			local total=0
+			for i,r in ipairs(rows) do if r.v>0 then r.order=i;table.insert(positive,r);total=total+r.v end end
+			table.sort(positive,function(a,b) if a.v==b.v then return a.order<b.order end return a.v>b.v end)
+			local function compactValue(v)
+				if v>=1e12 then return string.format("%.3gT",v/1e12) elseif v>=1e9 then return string.format("%.3gB",v/1e9) elseif v>=1e6 then return string.format("%.3gM",v/1e6) elseif v>=1e3 then return string.format("%.3gK",v/1e3) end
+				return string.format("%.3g",v)
+			end
+			local function split(a,b,x,y,width,height,sum)
+				if a==b then
+					local r=positive[a]
+					if width<1 or height<1 then return end
+					local tile=ctx:frame(layer,{Name="TreemapTile",Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(width,height),BackgroundTransparency=.77,ClipsDescendants=true},type(r.c)=="string" and ctx.tokens[r.c] and r.c or "Primary")
+					if typeof(r.c)=="Color3" then tile.BackgroundColor3=r.c end
+					ctx:stroke(tile,"Surface")
+					-- Small blocks remain represented and inspectable but omit labels
+					-- rather than overlap adjacent areas or distort their weights.
+					local inset=width>=120 and 8 or 4
+					local labelW=width-inset*2
+					local display=tostring(r.t.DisplayValue or r.t.displayValue or (compactValue(r.v)..tostring(o.Unit or "")))
+					if width>=46 and height>=inset+14 then
+						local name=ctx:text(tile,r.label,{Name="TreemapLabel",Position=UDim2.fromOffset(inset,inset),Size=UDim2.fromOffset(labelW,14),TextSize=width>=140 and 12 or 10,TextTruncate=Enum.TextTruncate.AtEnd,TextXAlignment=Enum.TextXAlignment.Left},"Text")
+						if ctx.font then ctx:font(name,Enum.Font.GothamMedium) end
+					end
+					if width>=48 and height>=inset+33 then
+						local val=ctx:text(tile,display,{Name="TreemapValue",Position=UDim2.fromOffset(inset,inset+15),Size=UDim2.fromOffset(labelW,18),TextSize=width>=140 and 16 or 11,TextTruncate=Enum.TextTruncate.AtEnd,TextXAlignment=Enum.TextXAlignment.Left},"Text")
+						if ctx.font then ctx:font(val,Enum.Font.GothamMedium) end
+					end
+					if width>=100 and height>=inset+48 then ctx:text(tile,string.format("%.1f%% of total",r.v/total*100),{Position=UDim2.fromOffset(inset,inset+34),Size=UDim2.fromOffset(labelW,14),TextSize=10,TextXAlignment=Enum.TextXAlignment.Left},"Muted") end
+					hit(x+width/2,y+height/2,r,display..string.format(" (%.1f%%)",r.v/total*100),width/2,height/2)
+					return
+				end
+				local k,part=a,positive[a].v
+				while k<b-1 and abs(part+positive[k+1].v-sum/2)<abs(part-sum/2) do k=k+1;part+=positive[k].v end
+				local other=sum-part
+				if other<=0 then return end
+				local f=part/sum
+				if width>=height then split(a,k,x,y,width*f,height,part);split(k+1,b,x+width*f,y,width*(1-f),height,other)
+				else split(a,k,x,y,width,height*f,part);split(k+1,b,x,y+height*f,width,height*(1-f),other) end
+			end
+			if #positive>0 then split(1,#positive,0,0,w,ht,total) end
+		elseif kind=="HeatmapChart" then
+			local cols=math.max(1,math.floor(num(o.Columns or o.columns,math.ceil(math.sqrt(n*w/ht)))))
+			if rows[1].t.yIndex then cols=0;for _,r in ipairs(rows) do cols=math.max(cols,r.t.x) end end
+			local nr=math.ceil(n/cols)
+			for _,r in ipairs(rows) do nr=math.max(nr,r.t.yIndex or 1) end
+			for i,r in ipairs(rows) do local cw,ch=w/cols,ht/nr
+				local x=((r.t.yIndex and r.t.x-1) or ((i-1)%cols))*cw;local y=((r.t.yIndex and r.t.yIndex-1) or math.floor((i-1)/cols))*ch
+				local cell=rect(x+1,y+1,cw-3,ch-3,"Chart1",0,.83*(1-(r.v-lo)/(hi-lo)));ctx:radius(cell,3)
+				hit(x+cw/2,y+ch/2,r,nil,cw/2,ch/2)
+			end
+		elseif kind=="FunnelChart" then
+			for i,r in ipairs(rows) do
+				local band=ht/n
+				local bw=w*math.clamp(r.v/math.max(hi,1e-9),0,1)
+				local nextWidth=i<n and w*math.clamp(rows[i+1].v/math.max(hi,1e-9),0,1) or bw*.85
+				for s=0,11 do local sw=bw+(nextWidth-bw)*s/12;rect((w-sw)/2,(i-1+s/12)*band,sw,math.max(1,band/12+.1),r.c) end
+				if band>=20 and bw>=60 then label(r.label.."  "..string.format("%g",r.v),w*.2,(i-1)*band,w*.6,band) end
+				hit(w/2,(i-.5)*band,r,nil,bw/2,band/2)
+			end
+		else
+			local lx,ly=nil,nil
+			if series then
+				local list={}
+				local count=math.min(4,#series)
+				local maxn=0
+				for j=1,count do
+					local se=series[j]
+					local vals=se.Data or se.data or {}
+					local c=se.Color or se.color or colors[j]
+					local label=se.Name or se.name or tostring(j)
+					local sr={}
+					for k=1,math.min(36,#vals) do
+						local item=vals[k]
+						local t=type(item)=="table" and item or {}
+						local v=num(t.value or t.Value or t.y or item,0)
+						lo=math.min(lo,v);hi=math.max(hi,v)
+						table.insert(sr,{v=v,label=label.." / "..tostring(t.label or t.Label or k),c=c,t=t})
+					end
+					maxn=math.max(#sr,maxn);table.insert(list,sr)
+				end
+				if cartesian then
+					niceScale()
+					local longest=list[1] or {}
+					for _,sr in ipairs(list) do if #sr>#longest then longest=sr end end
+					grid(longest)
+					local legendX=left+5
+					for j,sr in ipairs(list) do
+						local se=series[j]
+						if sr[1] and legendX+60<right then
+							local title=tostring(se.Name or se.name or j)
+							local tw=math.min(130,math.max(46,#title*8+10),right-legendX-20)
+							local dot=rect(legendX,4,8,8,sr[1].c);dot.Name="ChartLegendDot";ctx:radius(dot,4)
+							local name=label(title,legendX+13,0,tw,16,Enum.TextXAlignment.Left);name.Name="ChartLegendLabel";name.TextSize=11
+							legendX=legendX+tw+23
+						end
+					end
+				end
+				for j,sr in ipairs(list) do
+					local points={}
+					local lx,ly=nil,nil
+					for i,r in ipairs(sr) do
+						local step=pw/math.max(1,maxn)
+						local x=left+(i-.5)*step
+						local y=yy(r.v);local zero=yy(0)
+						if kind=="DepthChart" then
+							x=j==1 and left+pw*.5*i/math.max(1,#sr) or left+pw*.5+pw*.5*(i-1)/math.max(1,#sr)
+						end
+						if kind=="RadarChart" then
+							local a=-pi/2+2*pi*(i-1)/#sr
+							local rad=rr*(r.v-lo)/(hi-lo)
+							x=cx+rad*cos(a); y=cy+rad*sin(a)
+						elseif kind=="BarChart" then
+							local bw=step*.8/count
+							x=x-step*.4+(j-.5)*bw
+							ctx:radius(rect(x-bw*.43,math.min(y,zero),bw*.86,abs(zero-y),r.c),3)
+						end
+						table.insert(points,{x=x,y=y})
+						if kind~="BarChart" and kind~="AreaChart" and kind~="LineChart" and lx then
+							if kind=="DepthChart" then line(lx,ly,x,ly,r.c,2);line(x,ly,x,y,r.c,2) else line(lx,ly,x,y,r.c,2) end
+						end
+						if kind=="RadarChart" then ctx:radius(rect(x-2,y-2,4,4,r.c),2) end
+						hit(x,y,r);lx,ly=x,y
+					end
+					if kind=="AreaChart" or kind=="LineChart" then smooth(points,sr[1] and sr[1].c or "Chart1",kind=="AreaChart" and j==1,j>1 and kind=="AreaChart") end
+					if kind=="RadarChart" and #sr>2 then local rad=rr*(sr[1].v-lo)/(hi-lo);line(lx,ly,cx,cy-rad,sr[1].c,2) end
+				end
+			else
+			niceScale();grid(rows)
+			local zero=kind=="CandlestickChart" and bottom or yy(0);rect(left,math.clamp(zero,top,bottom),pw,1,"Border")
+			local points={}
+			local maxvol=0
+			if kind=="CandlestickChart" then for _,r in ipairs(rows) do maxvol=math.max(maxvol,num(r.t.volume or r.t.Volume,0)) end end
+			for i,r in ipairs(rows) do
+				local step=pw/n;local x=left+(i-.5)*step;local y=yy(r.v);table.insert(points,{x=x,y=y})
+				if kind=="BarChart" then ctx:radius(rect(x-step*.35,math.min(zero,y),step*.7,abs(zero-y),r.c),3)
+				elseif kind=="CandlestickChart" then
+					local t=r.t
+					local op=num(t.open or t.Open,r.v);local cl=num(t.close or t.Close,r.v)
+					local hh=yy(num(t.high or t.High,math.max(op,cl)));local ll=yy(num(t.low or t.Low,math.min(op,cl)))
+					local cc=cl>=op and "Success" or "Danger"
+					if maxvol>0 then local vh=math.max(0,num(t.volume or t.Volume,0))*ht*.2/maxvol;rect(x-step*.27,bottom-vh,step*.54,vh,cc,0,.75) end
+					rect(x-.5,math.min(hh,ll),1,abs(hh-ll),cc);rect(x-step*.27,math.min(yy(op),yy(cl)),step*.54,abs(yy(op)-yy(cl)),cc)
+					hit(x,y,r,string.format("O %g  H %g  L %g  C %g",op,num(t.high or t.High,math.max(op,cl)),num(t.low or t.Low,math.min(op,cl)),cl))
+				else
+					if kind=="DepthChart" and lx then line(lx,ly,x,ly,"Success",2);line(x,ly,x,y,"Success",2) end
+				end
+				if kind~="CandlestickChart" then hit(x,y,r) end
+				lx,ly=x,y
+			end
+			if kind=="AreaChart" or kind=="LineChart" then smooth(points,"Chart1",kind=="AreaChart",false) end
+			end
+		end
+		cursor=rect(0,0,1,ht,"Muted",0,.55,4);cursor.Visible=false
+		marker=rect(0,0,8,8,"Primary",0,0,4);ctx:radius(marker,4);ctx:stroke(marker,"Text");marker.Visible=false
+		hoverTip=ctx:text(layer,"",{Position=UDim2.fromOffset(0,0),Size=UDim2.fromOffset(math.min(118,w),math.min(28,ht)),TextSize=11,TextTruncate=Enum.TextTruncate.AtEnd,BackgroundTransparency=0,ZIndex=5},"Text")
+		ctx:bind(hoverTip,"BackgroundColor3","Elevated");ctx:radius(hoverTip,6);ctx:stroke(hoverTip,"Border");hoverTip.Visible=false
+	end
+	queue=function()
+		if pending or dead then return end
+		pending=true;task.defer(function() pending=false;if not dead then draw() end end)
+	end
+	local function point(input,selectIt)
+		local x=input.Position.X-plot.AbsolutePosition.X;local y=input.Position.Y-plot.AbsolutePosition.Y
+		local best,dist=nil,math.huge
+		for _,p in ipairs(hits) do
+			local dx,dy=x-p.x,y-p.y
+			if p.a and abs(dx)<=p.a and abs(dy)<=p.b then best=p;break end
+			local d=dx*dx+dy*dy;if d<dist then best,dist=p,d end
+		end
+		if best then
+			if cursor and cursor.Parent then cursor.Position=UDim2.fromOffset(best.x,0);cursor.Visible=kind=="LineChart" or kind=="AreaChart" or kind=="BarChart" or kind=="DepthChart" or kind=="CandlestickChart" end
+			if marker and marker.Parent then marker.Position=UDim2.fromOffset(best.x-3,best.y-3);marker.Visible=kind~="TreemapChart" and kind~="GaugeChart" end
+			if center and center.Parent then center.Text=tostring(best.r.v) end
+			if hoverTip and hoverTip.Parent then
+				hoverTip.Text=best.s
+				local tw,th=math.min(118,plot.AbsoluteSize.X),math.min(28,plot.AbsoluteSize.Y)
+				local tx=best.x+10
+				if tx+tw>plot.AbsoluteSize.X then tx=best.x-tw-10 end
+				local ty=best.y-th-6
+				if ty<0 then ty=best.y+10 end
+				hoverTip.Position=UDim2.fromOffset(math.clamp(tx,0,math.max(0,plot.AbsoluteSize.X-tw)),math.clamp(ty,0,math.max(0,plot.AbsoluteSize.Y-th)))
+				hoverTip.Visible=true
+			end
+			tip.Text=best.s;if selectIt then ctx:emit(o.OnSelect or o.onSelect,best.r.t,best.r.v,best.r.label) end end
+	end
+	plot.Active=true
+	ctx:connect(root,plot.MouseLeave,function() if cursor and cursor.Parent then cursor.Visible=false end;if marker and marker.Parent then marker.Visible=false end;if hoverTip and hoverTip.Parent then hoverTip.Visible=false end end)
+	ctx:connect(root,plot.InputChanged,function(i) if i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch then point(i,false) end end)
+	ctx:connect(root,plot.InputBegan,function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then point(i,true) end end)
+	ctx:connect(root,plot:GetPropertyChangedSignal("AbsoluteSize"),queue)
+	ctx:connect(root,root:GetPropertyChangedSignal("AbsoluteSize"),function() layoutHeader();queue() end)
+	local ancestor=root
+	while ancestor do
+		if ancestor.IsA then
+			if ancestor:IsA("GuiObject") then ctx:connect(root,ancestor:GetPropertyChangedSignal("Visible"),queue) end
+			if ancestor:IsA("ScreenGui") then ctx:connect(root,ancestor:GetPropertyChangedSignal("Enabled"),queue) end
+		end
+		ancestor=ancestor.Parent
+	end
+	if kind=="AreaChart" then ctx:connect(root,root:GetPropertyChangedSignal("BackgroundColor3"),queue) end
+	ctx:connect(root,root.Destroying,function() dead=true;table.clear(hits) end)
+	function h:SetData(d) data=d;revision+=1;queue() end
+	function h:GetTimeframe() return currentTimeframe end
+	function h:SetTimeframe(key)
+		if not timeframes or not timeframes[key] then return false end
+		if currentTimeframe==key and data==timeframes[key] then return true end
+		currentTimeframe=key;data=timeframes[key];revision+=1
+		for k,b in pairs(buttons) do b.BackgroundTransparency=k==key and 0 or 1;ctx:bind(b,"BackgroundColor3",k==key and "Secondary" or "Background");ctx:bind(b,"TextColor3",k==key and "Text" or "Muted") end
+		queue();ctx:emit(o.OnTimeframeChanged,key);return true
+	end
+	function h:Destroy() dead=true;root:Destroy();table.clear(hits) end
+	queue();return h
+end
+for _,k in ipairs({"AreaChart","BarChart","LineChart","DonutChart","RadialChart","HeatmapChart","CandlestickChart","DepthChart","RadarChart","FunnelChart","GaugeChart","TreemapChart"}) do
+	local name=k
+	M[name]=function(ctx,parent,opts) return make(name,ctx,parent,opts) end
+end
+return M
+
+end)())
+
+-- ===== Blocks =====
+register((function()
+--!nonstrict
+-- Native dashboard blocks. Models and callbacks are local to the caller; no network or polling.
+local M = {}
+local U = UDim2.new
+local function col(c,p,name)
+ local r=c:frame(p,{Name=name,Size=U(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1})
+ c:list(r,8,false); return r
+end
+local function line(c,p,h)
+ local r=c:frame(p,{Size=U(1,0,0,h or 32),BackgroundTransparency=1}); c:list(r,4,true); return r
+end
+local function label(c,p,s,token,width)
+ return c:text(p,tostring(s or ""),{Size=U(width or 1,width and -4 or 0,0,24),TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,TextSize=13,Font=Enum.Font.Gotham},token or "Text")
+end
+local function act(c,p,s,fn,w)
+ local b=c:button(p,s,{Size=U(w or 1,w and -4 or 0,0,30),TextSize=13},"Secondary"); c:radius(b,8); c:stroke(b,"Border"); c:connect(b,b.Activated,fn); return b
+end
+local function input(c,p,hint,val)
+ local b=c:create("TextBox",p,{Size=U(1,0,0,34),PlaceholderText=hint,Text=tostring(val or ""),ClearTextOnFocus=false,Font=Enum.Font.Gotham,TextSize=14,BorderSizePixel=0,TextXAlignment=Enum.TextXAlignment.Left})
+ c:bind(b,"BackgroundColor3","Elevated");c:bind(b,"TextColor3","Text");c:bind(b,"PlaceholderColor3","Muted"); c:radius(b,8);c:stroke(b,"InputBorder");c:pad(b,8);return b
+end
+local function block(c,p,o,name)
+ o=o or {};local r=col(c,p,name);r.BackgroundTransparency=0;c:bind(r,"BackgroundColor3","Surface");c:radius(r,12);c:stroke(r,"Border");c:pad(r,14)
+ if o.Title~=false then local t=label(c,r,o.Title or name);t.TextSize=16;c:font(t,Enum.Font.GothamMedium) end
+ return {Root=r,Destroy=function() r:Destroy() end}
+end
+local function pill(c,p,value,token,w)
+ local r=c:frame(p,{Size=U(w or 1,-4,0,23)},"Elevated");c:radius(r,7);c:stroke(r,"Border")
+ local t=c:text(r,tostring(value),{Size=U(1,-8,1,0),Position=U(0,4,0,0),TextSize=11,Font=Enum.Font.GothamMedium,TextXAlignment=Enum.TextXAlignment.Center},token or "Muted");return r,t
+end
+local function divider(c,p)
+ return c:frame(p,{Size=U(1,0,0,1)},"Border")
+end
+local function flat(c,b,token)
+ b.BackgroundTransparency=1;b.TextXAlignment=Enum.TextXAlignment.Left;c:bind(b,"TextColor3",token or "Text");local stroke=b.FindFirstChildOfClass and b:FindFirstChildOfClass("UIStroke");if stroke then stroke.Enabled=false end
+end
+local function avatar(c,p,name,x,y,size,active,image)
+ local r=c:frame(p,{Size=U(0,size,0,size),Position=U(0,x,0,y)},"Secondary");c:radius(r,size)
+ local initials="";for part in tostring(name or "User"):gmatch("%S+") do initials=initials..part:sub(1,1):upper();if #initials>=2 then break end end
+ c:text(r,initials,{Size=U(1,0,1,0),TextSize=math.floor(size*.37),Font=Enum.Font.GothamMedium,TextXAlignment=Enum.TextXAlignment.Center},"Muted")
+ if image then local im=c:create("ImageLabel",r,{Size=U(1,0,1,0),BackgroundTransparency=1,Image=image});c:radius(im,size) end
+ if active then local t=c:frame(r,{Size=U(0,9,0,9),Position=U(1,-7,1,-7)},"Success");c:radius(t,10);c:stroke(t,"Surface") end
+ return r
+end
+local function assetImage(value)
+ if type(value)~="string" then return nil end
+ if value:match("^rbxassetid://%d+$") or value:match("^rbxasset://[%w_./%-]+$") then return value end
+ return nil
+end
+local function clear(p) for _,v in ipairs(p:GetChildren()) do if v:IsA("GuiObject") then v:Destroy() end end end
+local function clone(t) local a={};for i,v in ipairs(t or {}) do a[i]=v end;return a end
+local function callback(c,f,...) if f then c:emit(f,...) end end
+local function meter(c,p,value)
+ local bg=c:frame(p,{Size=U(1,0,0,7),ClipsDescendants=true},"Elevated");c:radius(bg,3)
+ local fill=c:frame(bg,{Size=U(math.clamp(value,0,1),0,1,0)},"Primary");c:radius(fill,3);return fill
+end
+function M.Sidebar(c,p,o)
+ o=o or {};local h=block(c,p,o,"Workspace");local nav=col(c,h.Root,"Navigation")
+ function h:SetCollapsed(x) self.Collapsed=x;nav.Visible=not x end
+ local toggle=act(c,h.Root,"Toggle navigation",function() h:SetCollapsed(not h.Collapsed) end)
+ toggle.LayoutOrder=-1
+ local workspaces=o.Workspaces or {};if #workspaces>0 then local i=1;local b;b=act(c,nav,workspaces[i],function() i=i%#workspaces+1;b.Text=workspaces[i];callback(c,o.OnWorkspace,workspaces[i]) end) end
+ local query=input(c,nav,"Find a page","");local links={};c:connect(query,query:GetPropertyChangedSignal("Text"),function() local f=query.Text:lower();for _,entry in ipairs(links) do entry[1].Visible=entry[2]:lower():find(f,1,true)~=nil end end)
+ local function add(items,depth)
+  for _,v in ipairs(items) do local item=type(v)=="table" and v or {Label=v};local id=item.Id or item.Label
+   local b=act(c,nav,string.rep("  ",depth)..tostring(item.Label)..(item.Count and "  "..tostring(item.Count) or ""),function() h.Selected=id;for _,entry in ipairs(links) do entry[1].BackgroundTransparency=1;c:bind(entry[1],"TextColor3","Muted") end;for _,entry in ipairs(links) do if entry[3]==id then entry[1].BackgroundTransparency=0;c:bind(entry[1],"TextColor3","Text") end end;callback(c,o.OnSelect,id) end)
+   flat(c,b,"Muted");table.insert(links,{b,tostring(item.Label),id});if item.Children then add(item.Children,depth+1) end
+  end
+ end
+ add(o.Items or {"Overview","Activity","Settings"},0);if o.Account then divider(c,nav);local a=type(o.Account)=="table" and o.Account or {Name=o.Account};local profile=c:frame(nav,{Size=U(1,0,0,48),BackgroundTransparency=1});avatar(c,profile,a.Name,0,7,32,a.Active~=false,a.Image)
+ local account=c:button(profile,a.Name or "Workspace member",{Position=U(0,42,0,2),Size=U(1,-42,0,24),BackgroundTransparency=1,TextSize=13,TextXAlignment=Enum.TextXAlignment.Left,Font=Enum.Font.GothamMedium});c:connect(account,account.Activated,function() callback(c,o.OnAccount) end)
+ c:text(profile,a.Role or "Workspace member",{Position=U(0,42,0,24),Size=U(1,-42,0,18),TextSize=10,TextXAlignment=Enum.TextXAlignment.Left},"Muted") end;h:SetCollapsed(o.Collapsed==true);return h
+end
+function M.HeaderNavbar(c,p,o)
+ o=o or {};local h=block(c,p,{Title=false},"Header");local root=h.Root;root.AutomaticSize=Enum.AutomaticSize.None;root.Size=U(1,0,0,60)
+ local r=line(c,root,32);local bread=label(c,r,table.concat(o.Breadcrumbs or {"Workspace","Overview"},"  /  "),"Muted",.46);c:font(bread,Enum.Font.GothamMedium)
+ local box=input(c,r,"Search commands","");box.Size=U(.34,-4,0,30);c:connect(box,box.FocusLost,function(enter) if enter then callback(c,o.OnSearch,box.Text) end end)
+ act(c,r,"●",function() callback(c,o.OnNotifications) end,.10);act(c,r,"Me",function() callback(c,o.OnProfile) end,.10);return h
+end
+ local function metricHeight(width,hasDescription,hasSparkline)
+  -- The reference's 172px card is retained at comfortable widths; smaller
+  -- Roblox columns compress the whitespace, not the typography.
+  if width>=300 then return 172 end
+  if width>=220 then return 144 end
+  if width<184 and hasSparkline then return 154 end
+  return hasDescription and 136 or 124
+ end
+function M.StatCard(c,p,o)
+ o=o or {};local root=c:frame(p,{Name="Metric",Size=U(1,0,0,144),BackgroundTransparency=0},"Surface");c:radius(root,14);c:stroke(root,"Border")
+ local h={Root=root,Destroy=function() root:Destroy() end}
+ local heading=c:text(root,o.Title or "Metric",{Name="MetricTitle",TextSize=12,TextWrapped=true,TextTruncate=Enum.TextTruncate.AtEnd,TextXAlignment=Enum.TextXAlignment.Left},"Muted");c:font(heading,Enum.Font.GothamMedium)
+ local badge=c:frame(root,{Name="MetricTrend",BackgroundTransparency=.9},"Success");c:radius(badge,6)
+ local d=c:text(badge,"",{Name="TrendText",Size=U(1,-8,1,0),Position=U(0,4,0,0),TextSize=11,TextXAlignment=Enum.TextXAlignment.Center,TextTruncate=Enum.TextTruncate.AtEnd},"Success");c:font(d,Enum.Font.GothamMedium)
+ local v=c:text(root,o.Value or "0",{Name="MetricValue",TextSize=24,TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd},"Text");c:font(v,"SemiBold")
+ local description
+ if o.Description then description=c:text(root,o.Description,{Name="MetricComparison",TextSize=11,TextWrapped=true,TextTruncate=Enum.TextTruncate.AtEnd,TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top},"Subtle") end
+ local data=o.Sparkline or {};local n=math.min(#data,20);local area,segments
+ if n>0 then
+  area=c:frame(root,{Name="MetricSparkline",BackgroundTransparency=1,ClipsDescendants=false});segments={}
+  for i=1,math.max(1,n-1) do local line=c:frame(area,{Name="SparklineSegment",AnchorPoint=Vector2.new(.5,.5)},"Chart1");c:radius(line,2);table.insert(segments,line) end
+ end
+ local function drawSparkline(w,hh)
+  if not area then return end
+  local lo,hi=math.huge,-math.huge;for i=1,n do lo=math.min(lo,data[i]);hi=math.max(hi,data[i]) end
+  local function point(i)
+   return 2+(i-1)/math.max(1,n-1)*math.max(0,w-4),hh-4-((data[i]-lo)/math.max(1e-9,hi-lo))*(hh-8)
+  end
+  for i,segment in ipairs(segments) do
+   local x1,y1=point(i);local x2,y2=point(math.min(n,i+1));local dx,dy=x2-x1,y2-y1
+   segment.Position=U(0,(x1+x2)/2,0,(y1+y2)/2);segment.Size=U(0,math.max(2,math.sqrt(dx*dx+dy*dy)+.75),0,2);segment.Rotation=math.deg((math.atan2 or math.atan)(dy,dx))
+  end
+ end
+ local function trend(t)
+  local txt=tostring(t or "—");local sign=txt:sub(1,1);local tone=sign=="-" and "Danger" or sign=="+" and "Success" or "Muted"
+  if o.HigherIsBetter==false and tone~="Muted" then tone=tone=="Success" and "Danger" or "Success" end
+  if o.TrendTone=="Success" or o.TrendTone=="Danger" or o.TrendTone=="Muted" then tone=o.TrendTone end
+  d.Text=(txt:sub(1,1)=="-" and "↘ " or txt:sub(1,1)=="+" and "↗ " or "")..txt
+  c:bind(d,"TextColor3",tone);c:bind(badge,"BackgroundColor3",tone)
+ end
+ local lastWidth,lastHeight
+ function h:Layout(width,height)
+  width=math.max(96,width or root.AbsoluteSize.X or 220);height=height or metricHeight(width,description~=nil,n>0)
+  if lastWidth==width and lastHeight==height then return end;lastWidth,lastHeight=width,height
+  local pad=width>=300 and 20 or width>=220 and 16 or 12;local inner=math.max(60,width-2*pad)
+  local badgeW=math.min(70,math.max(54,inner*.39));local headerHeight=width>=220 and 22 or 32
+  heading.Position=U(0,pad,0,pad);heading.Size=U(1,-2*pad-badgeW-6,0,headerHeight)
+  badge.Position=U(1,-pad-badgeW,0,pad+math.floor((headerHeight-20)/2));badge.Size=U(0,badgeW,0,20)
+  local below=area~=nil and inner<160;local sparkW=area and (below and math.min(104,inner) or math.min(104,math.max(46,math.floor(inner*.34)))) or 0
+  local metricY=math.max(pad+headerHeight+10,height-pad-(description and 58 or 42)-(below and 24 or 0))
+  v.Position=U(0,pad,0,metricY);v.Size=U(1,-2*pad-(area and not below and sparkW+7 or 0),0,32)
+  if description then description.Position=U(0,pad,0,metricY+34);description.Size=U(1,-2*pad,0,24) end
+  if area then
+   local sy=below and height-pad-22 or metricY+1;local sh=below and 20 or 30
+   area.Position=U(1,-pad-sparkW,0,sy);area.Size=U(0,sparkW,0,sh);drawSparkline(sparkW,sh)
+  end
+  root:SetAttribute("MetricPadding",pad);root:SetAttribute("MetricBaseHeight",height)
+  if not o._GridManaged then root.Size=U(1,0,0,height+(h._progress and 14 or 0)) end
+  if h._progress then h._progress.Position=U(0,pad,0,height+1);h._progress.Size=U(1,-2*pad,0,6) end
+ end
+ function h:Set(value,newTrend) v.Text=tostring(value);trend(newTrend) end
+ trend(o.Trend);h:Layout(root.AbsoluteSize.X)
+ if not o._GridManaged then c:connect(root,root:GetPropertyChangedSignal("AbsoluteSize"),function() h:Layout(root.AbsoluteSize.X) end) end
+ return h
+end
+function M.MetricGrid(c,p,o)
+ o=o or {}
+ local root=c:frame(p,{Name="MetricGrid",Size=U(1,0,0,0),BackgroundTransparency=1,ClipsDescendants=false})
+ local h={Root=root,Destroy=function() root:Destroy() end}
+ local titleHeight=o.Title==false and 0 or 32
+ if titleHeight>0 then local title=label(c,root,o.Title or "Metrics");title.Size=U(1,0,0,24);title.TextSize=16;c:font(title,"SemiBold") end
+ local holder=c:frame(root,{Name="Metrics",Position=U(0,0,0,titleHeight),Size=U(1,0,0,0),BackgroundTransparency=1})
+ local entries=o.Items or {{Title="Revenue",Value="$128,430",Trend="+14.2%",Description="Monthly recurring revenue"},{Title="Active users",Value="4,892",Trend="+8.4%",Description="312 converted trials"},{Title="Retention",Value="118.6%",Trend="+2.1%",Description="Net revenue retention"},{Title="Churn",Value="1.24%",Trend="-0.4%",Description="Lowest this quarter"}}
+ local gap,cards=16,{}
+ for _,e in ipairs(entries) do local options=table.clone(e);options._GridManaged=true;table.insert(cards,M.StatCard(c,holder,options)) end
+ local lastWidth
+ local function resize()
+  local width=root.AbsoluteSize.X;if width==lastWidth then return end;lastWidth=width
+  local columns=width>=832 and 4 or (width>=410 and 2 or 1)
+  local cardWidth=math.max(96,(width-gap*(columns-1))/columns);local cardHeight=0
+  for _,e in ipairs(entries) do cardHeight=math.max(cardHeight,metricHeight(cardWidth,e.Description~=nil,e.Sparkline and #e.Sparkline>0)) end
+  local rows=math.ceil(#cards/columns);local height=rows*cardHeight+math.max(0,rows-1)*gap
+  holder.Size=U(1,0,0,height);root.Size=U(1,0,0,titleHeight+height)
+  for i,card in ipairs(cards) do
+   local column=(i-1)%columns;local row=math.floor((i-1)/columns)
+   card.Root.Size=U(1/columns,-gap*(columns-1)/columns,0,cardHeight)
+   card.Root.Position=U(column/columns,column*gap/columns,0,row*(cardHeight+gap))
+   card:Layout(cardWidth,cardHeight)
+  end
+ end
+ resize();c:connect(root,root:GetPropertyChangedSignal("AbsoluteSize"),resize);return h
+end
+function M.DataTable(c,p,o)
+ o=o or {};local h=block(c,p,o,"Records");local columns=o.Columns or {{Key="Name",Label="Name"},{Key="Status",Label="Status"}}
+ assert(#columns>0,"DataTable requires at least one column")
+ local rows=clone(o.Rows);local selected={};local visible,hidden={},{};local found={};local filter=nil;local headerToggle;local headerButtons={};local sortKey,desc=nil,false;local query="";local page=1;local pageSize=math.clamp(math.floor(o.PageSize or 8),1,200)
+ -- One shared grid, independent of text bounds and UIListLayout spacing.
+ local padding=h.Root.FindFirstChildOfClass and h.Root:FindFirstChildOfClass("UIPadding");if padding then padding.PaddingTop=UDim.new(0,16);padding.PaddingBottom=UDim.new(0,16);padding.PaddingLeft=UDim.new(0,16);padding.PaddingRight=UDim.new(0,16) end
+ local toolbar=c:frame(h.Root,{Name="TableToolbar",Size=U(1,0,0,30),BackgroundTransparency=1})
+ local q=input(c,toolbar,"Search records","");q.Size=U(1,-196,0,28);q.TextSize=12
+ local toolbarRule=divider(c,h.Root);toolbarRule.Name="TableToolbarRule";toolbarRule.BackgroundTransparency=.35
+ local columnMenu=col(c,h.Root,"Columns");columnMenu.Visible=false
+ local viewport=c:create("ScrollingFrame",h.Root,{Name="TableViewport",Size=U(1,0,0,40),BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=U(0,0,0,0),AutomaticCanvasSize=Enum.AutomaticSize.None,ScrollingDirection=Enum.ScrollingDirection.X,ScrollBarThickness=4,ClipsDescendants=true})
+ c:bind(viewport,"ScrollBarImageColor3","Muted")
+ local grid=c:frame(viewport,{Name="TableGrid",Size=U(1,0,0,40),BackgroundTransparency=1})
+ local headers=c:frame(grid,{Name="TableHeaders",Position=U(0,0,0,0),Size=U(1,0,0,32),BackgroundTransparency=.55},"Elevated");c:radius(headers,5)
+ local body=c:frame(grid,{Name="Rows",Position=U(0,0,0,32),Size=U(1,0,0,0),BackgroundTransparency=1});local foot=c:frame(h.Root,{Size=U(1,0,0,28),BackgroundTransparency=1});local status
+ local function key(row,i) return row[o.IdKey or "Id"] or i end
+ local function numeric(f)
+  if f.Align then return tostring(f.Align):lower()=="right" end
+  if f.Key==(o.FilterKey or "Status") then return false end
+  for _,row in ipairs(rows) do if row[f.Key]~=nil then return type(row[f.Key])=="number" end end
+  return false
+ end
+ local function minimum(f,j)
+  return math.max(48,tonumber(f.MinWidth) or (f.Key==(o.FilterKey or "Status") and 110 or (numeric(f) and 112 or (j==1 and 184 or 116))))
+ end
+ local checkWidth,actionWidth=36,30
+ local headerCells,bodyCells={},{}
+ local function metrics()
+  local min,total=checkWidth+actionWidth,0
+  for j,f in ipairs(visible) do min=min+math.ceil(minimum(f,j));total=total+math.max(.1,tonumber(f.Weight) or (j==1 and 1.6 or 1)) end
+  return min,total
+ end
+ -- Roblox stores UDim offsets as integers. Rounding position and size
+ -- independently from affine expressions can create a two-pixel overlap.
+ -- Allocate one sequence of integer edges, then derive both header AND row
+ -- geometry from adjacent edges. Last edge reserves the fixed action slot.
+ local function geometry(rawWidth)
+  local min,total=metrics();local w=math.max(min,math.floor(rawWidth+.5))
+  local extra=w-min;local edges={checkWidth};local base,weight=checkWidth,0
+  for j,f in ipairs(visible) do
+   base=base+math.ceil(minimum(f,j));weight=weight+math.max(.1,tonumber(f.Weight) or (j==1 and 1.6 or 1))
+   edges[j+1]=j==#visible and w-actionWidth or math.floor(base+extra*weight/total+.5)
+  end
+  return w,edges
+ end
+ local function placeCell(slot,j,edges)
+  slot.Position=U(0,edges[j],0,0);slot.Size=U(0,edges[j+1]-edges[j],1,0)
+ end
+ local function cell(r,j)
+  local f=visible[j];local slot=c:frame(r,{Name="Cell_"..f.Key,BackgroundTransparency=1,ClipsDescendants=true})
+  local _,edges=geometry(viewport.AbsoluteSize.X);placeCell(slot,j,edges)
+  local targets=r==headers and headerCells or bodyCells;targets[#targets+1]={slot,j}
+  return slot
+ end
+ local function paintCheck(button,checked,mixed)
+  button:SetAttribute("Selected",checked==true)
+  local square=button.FindFirstChild and button:FindFirstChild("Checkbox") or nil
+  if not square then for _,child in ipairs(button:GetChildren()) do if child.Name=="Checkbox" then square=child;break end end end
+  if square then
+   c:bind(square,"BackgroundColor3",(checked or mixed) and "Primary" or "Surface")
+   for _,child in ipairs(square:GetChildren()) do if child.Name=="CheckMark" then child.Text=checked and "✓" or mixed and "−" or "";c:bind(child,"TextColor3","PrimaryText") end end
+  end
+ end
+ local function check(r,checked,fn,y)
+  local b=c:button(r,"",{Name="Selection",Position=U(0,6,0,y-2),Size=U(0,24,0,24),BackgroundTransparency=1,TextSize=12},"Secondary")
+  c:radius(b,5);c:connect(b,b.Activated,fn)
+  local square=c:frame(b,{Name="Checkbox",Position=U(0,4,0,4),Size=U(0,16,0,16)},"Surface");c:radius(square,4);c:stroke(square,"Border")
+  c:text(square,"",{Name="CheckMark",Size=U(1,0,1,0),TextSize=12,Font=Enum.Font.GothamMedium,TextXAlignment=Enum.TextXAlignment.Center},"PrimaryText")
+  paintCheck(b,checked,false);return b
+ end
+ local function resizeGrid(height)
+  local w,edges=geometry(viewport.AbsoluteSize.X)
+  grid.Size=U(0,w,0,height);viewport.CanvasSize=U(0,w,0,height)
+  for _,entry in ipairs(headerCells) do placeCell(entry[1],entry[2],edges) end
+  for _,entry in ipairs(bodyCells) do placeCell(entry[1],entry[2],edges) end
+  viewport.Size=U(1,0,0,height+(w>viewport.AbsoluteSize.X and 6 or 0))
+ end
+ local gridHeight=32
+ c:connect(viewport,viewport:GetPropertyChangedSignal("AbsoluteSize"),function() resizeGrid(gridHeight) end)
+ local function draw()
+  clear(body);bodyCells={};found={};for i,v in ipairs(rows) do local matched=query=="";if not matched then for _,f in ipairs(columns) do if string.find(string.lower(tostring(v[f.Key] or "")),query,1,true) then matched=true;break end end end;if matched and (not filter or tostring(v[o.FilterKey or "Status"] or ""):lower()==filter:lower()) then table.insert(found,{v,i}) end end
+  if sortKey then table.sort(found,function(a,b) local x,y=a[1][sortKey],b[1][sortKey];if type(x)~="number" or type(y)~="number" then x=string.lower(tostring(x or ""));y=string.lower(tostring(y or "")) end;if x==y then return a[2]<b[2] end;if desc then return x>y end;return x<y end) end
+  local pages=math.max(1,math.ceil(#found/pageSize));page=math.clamp(page,1,pages)
+  local start,ending=(page-1)*pageSize+1,math.min(page*pageSize,#found);local n=0;for _ in pairs(selected) do n=n+1 end
+  status.Text=string.format("%d–%d of %d  •  %d selected",#found>0 and start or 0,ending,#found,n)
+  local all=#found>0;local some=false;for i=start,ending do local pair=found[i];if not selected[key(pair[1],pair[2])] then all=false else some=true end end;paintCheck(headerToggle,all,some and not all)
+  for k,b in pairs(headerButtons) do b.Text=(b:GetAttribute("Heading") or k)..(sortKey==k and (desc and " ↓" or " ↑") or "") end
+  local rowHeight=42
+  for idx=start,ending do local pair=found[idx];local row=pair[1];local id=key(row,pair[2]);local r=c:frame(body,{Name="TableRow",Position=U(0,0,0,(idx-start)*rowHeight),Size=U(1,0,0,rowHeight),BackgroundTransparency=1})
+   if selected[id] then r.BackgroundTransparency=0;c:bind(r,"BackgroundColor3","Elevated");c:radius(r,4) end
+   check(r,selected[id]==true,function() selected[id]=not selected[id] or nil;callback(c,o.OnSelection,id,selected[id]==true,row);draw() end,11)
+   for j,f in ipairs(visible) do
+    local cellFrame=cell(r,j);local v=tostring(row[f.Key] or "");local align=numeric(f) and Enum.TextXAlignment.Right or Enum.TextXAlignment.Left
+    if f.Format then v=tostring(f.Format(row[f.Key],row)) end
+    if f.Key==(o.FilterKey or "Status") then
+     local state=v:lower();local token=(state=="active" or state=="settled") and "Success" or ((state=="past due" or state=="declined") and "Danger" or "Muted")
+     local badge,t=pill(c,cellFrame,v,token,1);badge.Name="StatusPill";badge.Position=U(0,8,0,12);badge.Size=U(0,math.min(minimum(f,j)-16,math.max(46,#v*6+14)),0,18);badge.ClipsDescendants=true;c:bind(badge,"BackgroundColor3",token);badge.BackgroundTransparency=.9;local stroke=badge.FindFirstChildOfClass and badge:FindFirstChildOfClass("UIStroke");if stroke then stroke.Enabled=false end;t.TextTruncate=Enum.TextTruncate.AtEnd
+    elseif j==1 then
+     local img=assetImage(row.Avatar);local initials=type(row.Initials)=="string" and row.Initials:sub(1,4) or nil
+     local textLeft=8
+     if not numeric(f) and (img or initials) then
+      local a=c:frame(cellFrame,{Name="AccountAvatar",Position=U(0,8,0,8),Size=U(0,26,0,26),ClipsDescendants=true},"Secondary");c:radius(a,7)
+      if img then local im=c:create("ImageLabel",a,{Name="AvatarImage",Size=U(1,0,1,0),Image=img,BackgroundTransparency=1,ScaleType=Enum.ScaleType.Crop});c:radius(im,7)
+      else c:text(a,initials,{Size=U(1,0,1,0),TextSize=10,TextXAlignment=Enum.TextXAlignment.Center},"Muted") end;textLeft=42
+     end
+     local primary=act(c,cellFrame,v,function() h:Open(row) end);flat(c,primary,"Text");c:font(primary,Enum.Font.GothamMedium);primary.TextSize=12;primary.TextTruncate=Enum.TextTruncate.AtEnd;primary.Position=U(0,textLeft,0,row.Email and 3 or 7);primary.Size=U(1,-textLeft-8,0,row.Email and 21 or 28);primary.TextXAlignment=align
+     if row.Email then c:text(cellFrame,tostring(row.Email),{Position=U(0,textLeft,0,23),Size=U(1,-textLeft-8,0,14),TextSize=11,TextTruncate=Enum.TextTruncate.AtEnd,TextXAlignment=Enum.TextXAlignment.Left},"Muted") end
+    else c:text(cellFrame,v,{Position=U(0,8,0,7),Size=U(1,-16,0,28),TextSize=12,TextTruncate=Enum.TextTruncate.AtEnd,TextXAlignment=align},"Text") end
+   end
+   local detail=act(c,r,"⋯",function() h:Open(row) end);detail.Name="RowActions";flat(c,detail,"Muted");detail.TextXAlignment=Enum.TextXAlignment.Center;detail.TextSize=15;detail.Position=U(1,-28,0,10);detail.Size=U(0,24,0,22)
+   c:frame(r,{Name="RowDivider",Position=U(0,0,1,-1),Size=U(1,0,0,1),BackgroundTransparency=.3},"Border")
+  end
+  local height=math.max(1,ending-start+1)*rowHeight
+  if #found==0 then local empty=label(c,body,"No matching records","Muted");empty.Position=U(0,8,0,9) end
+  body.Size=U(1,0,0,height);gridHeight=32+height;resizeGrid(gridHeight)
+ end
+ local details,drawer,activeRow
+ local function renderDetails(parent,row)
+  local title=label(c,parent,tostring(row.Name or row[columns[1].Key] or "Record"));title.TextSize=17;c:font(title,"SemiBold");title.Size=U(1,0,0,26)
+  if row.Email then local email=label(c,parent,row.Email,"Muted");email.TextSize=12 end
+  divider(c,parent)
+  for _,f in ipairs(columns) do
+   local value=row[f.Key];if f.Format then value=f.Format(value,row) end
+   local field=label(c,parent,f.Label or f.Key,"Muted");field.TextSize=11;field.Size=U(1,0,0,16)
+   local t=label(c,parent,tostring(value or ""),"Text");t.TextSize=13;t.TextWrapped=true;t.TextTruncate=Enum.TextTruncate.None;t.AutomaticSize=Enum.AutomaticSize.Y;t.Size=U(1,0,0,19)
+   divider(c,parent)
+  end
+ end
+ function h:CloseDetails()
+  if drawer then drawer:Close() end
+  if details then details.Visible=false end
+ end
+ function h:Open(row)
+  activeRow=row
+  if c.Drawer and o.DetailsMode~="Inline" then
+   if not drawer then
+    -- Zero-size programmatic anchor in the manual toolbar, not the vertical
+    -- table list. The portal still observes ancestor visibility and cleans up.
+    drawer=c:Drawer(toolbar,{Title="Record details",Name="RecordDrawer",Width=390,Side="right",HideFooter=false,Render=function(scroll)
+     local content=col(c,scroll,"RecordDetailContent");content.Size=U(1,-8,0,0);c:pad(content,10);renderDetails(content,activeRow)
+    end})
+    drawer.Root.Size=U(0,0,0,0);drawer.Root.Position=U(0,0,0,0)
+    if drawer.Trigger then drawer.Trigger.BackgroundTransparency=1;drawer.Trigger.Text="";drawer.Trigger.Active=false;drawer.Trigger.Selectable=false end
+    h.RecordDrawer=drawer
+   end
+   drawer:Close();drawer:Open()
+  else
+   if not details then details=col(c,h.Root,"RecordDetails") end
+   clear(details);details.Visible=true;renderDetails(details,row);act(c,details,"Close details",function() h:CloseDetails() end)
+  end
+  callback(c,o.OnOpen,row)
+ end
+ function h:Sort(k) if sortKey==k then desc=not desc else sortKey=k;desc=false end;page=1;draw() end
+ local function buildHeader()
+  clear(headers);headerCells={};visible={};headerButtons={}
+  for _,f in ipairs(columns) do if not hidden[f.Key] then table.insert(visible,f) end end
+  headerToggle=check(headers,false,function() local first=(page-1)*pageSize+1;local last=math.min(page*pageSize,#found);local mark=headerToggle:GetAttribute("Selected")~=true;for i=first,last do local pair=found[i];local id=key(pair[1],pair[2]);if (selected[id]==true)~=mark then selected[id]=mark or nil;callback(c,o.OnSelection,id,mark,pair[1]) end end;draw() end,6)
+  for j,f in ipairs(visible) do local slot=cell(headers,j);local b=act(c,slot,f.Label or f.Key,function() h:Sort(f.Key) end);flat(c,b,"Muted");b.Position=U(0,8,0,2);b.Size=U(1,-16,0,28);b.TextSize=11;b.TextTruncate=Enum.TextTruncate.AtEnd;b.TextXAlignment=numeric(f) and Enum.TextXAlignment.Right or Enum.TextXAlignment.Left;headerButtons[f.Key]=b;b:SetAttribute("Heading",f.Label or f.Key) end
+ end
+ function h:SetColumnVisible(k,v) if not v and #visible<=1 and not hidden[k] then return false end;hidden[k]=not v or nil;buildHeader();draw();return true end
+ local filterItems=o.Filters or {"All","Active","Trialing","Past Due"};assert(#filterItems>0,"Filters cannot be empty");local filterButton;local tabs={}
+ function h:SetFilter(value) if value==nil or value=="All" then filter=nil else filter=value end;if filterButton then filterButton.Text="Status: "..(filter or "All") end
+  for name,b in pairs(tabs) do local selected=name==(filter or "All");c:bind(b,"BackgroundColor3",selected and "Secondary" or "Surface");c:bind(b,"TextColor3",selected and "Text" or "Muted") end;page=1;draw()
+ end
+ filterButton=act(c,toolbar,"Status: All",function() local i=table.find(filterItems,filter or "All") or 0;h:SetFilter(filterItems[i%#filterItems+1]) end);filterButton.TextSize=11;filterButton.TextTruncate=Enum.TextTruncate.AtEnd;filterButton.Size=U(0,83,0,28);filterButton.Position=U(1,-190,0,0)
+ local cb=act(c,toolbar,"Columns",function() columnMenu.Visible=not columnMenu.Visible end);cb.Size=U(0,55,0,28);cb.Position=U(1,-103,0,0);cb.TextSize=11
+ local eb=act(c,toolbar,"Export",function() local result={};for _,pair in ipairs(found) do table.insert(result,pair[1]) end;h.LastExport={Rows=result,Columns=clone(visible)};callback(c,o.OnExport,result,clone(visible)) end);eb.Size=U(0,44,0,28);eb.Position=U(1,-44,0,0);eb.TextSize=11
+ local lastToolbarWidth
+ local function layoutToolbar()
+  local width=toolbar.AbsoluteSize.X;if width==lastToolbarWidth then return end;lastToolbarWidth=width
+  local small=width<350;local tight=width<200
+  toolbar.Size=U(1,0,0,tight and 96 or small and 62 or 30)
+  q.Size=small and U(1,0,0,28) or U(0,math.min(256,math.max(90,width-196)),0,28)
+  filterButton.Position=small and U(0,0,0,34) or U(1,-190,0,0);cb.Position=small and U(0,89,0,34) or U(1,-103,0,0);eb.Position=tight and U(0,0,0,68) or small and U(0,149,0,34) or U(1,-44,0,0)
+ end
+ layoutToolbar();c:connect(toolbar,toolbar:GetPropertyChangedSignal("AbsoluteSize"),layoutToolbar)
+ for _,f in ipairs(columns) do local b;b=act(c,columnMenu,"✓ "..(f.Label or f.Key),function() if h:SetColumnVisible(f.Key,hidden[f.Key]==true) then b.Text=(hidden[f.Key] and "○ " or "✓ ")..(f.Label or f.Key) end end) end
+ buildHeader()
+ local prev=act(c,foot,"‹",function() page=page-1;draw() end);prev.Size=U(0,28,0,26);prev.Position=U(0,0,0,1)
+ status=label(c,foot,"","Muted");status.Size=U(1,-72,0,26);status.Position=U(0,36,0,1);status.TextXAlignment=Enum.TextXAlignment.Center;status.TextSize=11
+ local nextButton=act(c,foot,"›",function() page=page+1;draw() end);nextButton.Size=U(0,28,0,26);nextButton.Position=U(1,-28,0,1)
+ c:connect(q,q:GetPropertyChangedSignal("Text"),function() local value=string.lower(q.Text);if value~=query then query=value;page=1;draw() end end)
+ function h:SetRows(data) rows=clone(data);selected={};page=1;buildHeader();draw() end
+ function h:SetQuery(s) local value=tostring(s);query=value:lower();page=1;q.Text=value;draw() end
+ function h:GetSelection() return table.clone(selected) end
+ draw();return h
+end
+function M.FilterBar(c,p,o)
+ o=o or {};local h=block(c,p,o,"Filters");local choices=o.Items or {"Active","Pending","Archived"};local picked={};local buttons={}
+ local function redraw() for k,b in pairs(buttons) do b.Text=(picked[k] and "✓ " or "")..k end;callback(c,o.OnChange,table.clone(picked)) end
+ for _,name in ipairs(choices) do buttons[name]=act(c,h.Root,name,function() picked[name]=not picked[name] or nil;redraw() end) end
+ function h:Reset() picked={};redraw() end;act(c,h.Root,"Clear filters",function() h:Reset() end);return h
+end
+local function form(c,p,o,title,fields,caption,handler)
+ local h=block(c,p,o,title);local boxes={};for _,f in ipairs(fields) do label(c,h.Root,f[2],"Muted");boxes[f[1]]=input(c,h.Root,f[2],(o.Values or {})[f[1]]) end
+ function h:GetValues() local out={};for k,b in pairs(boxes) do out[k]=b.Text end;return out end
+ h.Fields=boxes;act(c,h.Root,caption,function() callback(c,handler,h:GetValues()) end);return h
+end
+function M.ProfileForm(c,p,o) o=o or {};return form(c,p,o,"Profile",{{"Name","Display name"},{"Timezone","Time zone"},{"Bio","Bio"}},"Save profile",o.OnSave) end
+function M.LoginForm(c,p,o)
+ o=o or {};local h=block(c,p,o,"Sign in");label(c,h.Root,"Continue with your current Roblox session.","Muted")
+ act(c,h.Root,"Continue",function() callback(c,o.OnContinue) end);return h
+end
+function M.TeamMembers(c,p,o)
+ o=o or {};local h=block(c,p,o,"Team members");local rows=col(c,h.Root,"Members");local data={}
+ local roles=o.Roles or {"Member","Editor","Admin"};assert(#roles>0,"Roles cannot be empty")
+ local function add(v) local entry=table.clone(v);table.insert(data,entry);local r=line(c,rows);label(c,r,entry.Name,nil,.55);local b;b=act(c,r,entry.Role or roles[1],function() local i=table.find(roles,entry.Role or roles[1]) or 0;entry.Role=roles[i%#roles+1];b.Text=entry.Role;callback(c,o.OnRole,entry.Name,entry.Role) end,.45) end
+ for _,v in ipairs(o.Items or {}) do add(v) end
+ local invite=input(c,h.Root,"Member display name","");act(c,h.Root,"Add member locally",function() if invite.Text~="" then add({Name=invite.Text,Role=roles[1]});callback(c,o.OnInvite,invite.Text);invite.Text="" end end);return h
+end
+function M.SecuritySettings(c,p,o)
+ o=o or {};local h=block(c,p,o,"Security");local enabled=o.Enabled==true;local b;b=act(c,h.Root,"Two-step verification: "..(enabled and "on" or "off"),function() enabled=not enabled;b.Text="Two-step verification: "..(enabled and "on" or "off");callback(c,o.OnToggle,enabled) end)
+ for _,s in ipairs(o.Sessions or {}) do local r=line(c,h.Root);label(c,r,s,nil,.65);act(c,r,"Revoke",function() r:Destroy();callback(c,o.OnRevoke,s) end,.35) end;return h
+end
+function M.BillingCard(c,p,o) o=o or {};local h=block(c,p,o,"Billing");label(c,h.Root,o.Plan or "Free plan");label(c,h.Root,o.Detail or "No active subscription","Muted");act(c,h.Root,"Manage plan",function() callback(c,o.OnManage) end);return h end
+function M.PromptComposer(c,p,o)
+ o=o or {};local h=block(c,p,o,"Compose");local top=line(c,h.Root)
+ local hasAttach=o.OnAttach or o.Presets;local menu
+ label(c,top,o.Context or "Workspace","Muted",hasAttach and .54 or .64)
+ local models=o.Models or {"Gemini","Claude","GPT"};assert(#models>0,"Models cannot be empty")
+ h.Model=o.SelectedModel or models[1];local modelButton
+ modelButton=act(c,top,h.Model.."  ▾",function() local i=table.find(models,h.Model) or 0;h:SetModel(models[i%#models+1]) end,hasAttach and .28 or .36)
+ function h:SetModel(model) h.Model=model;modelButton.Text=model.."  ▾";callback(c,o.OnModelChange,model) end
+ if hasAttach then act(c,top,"+ Attach",function() menu.Visible=not menu.Visible end,.18);menu=col(c,h.Root,"Attach menu");menu.Visible=false end
+ local attached,refs={},{};local tiles=c:frame(h.Root,{Name="Attachments",Size=U(1,0,0,0),BackgroundTransparency=1,Visible=false})
+ local grid=c:create("UIGridLayout",tiles,{CellPadding=U(0,8,0,8),CellSize=U(1,0,0,82),SortOrder=Enum.SortOrder.LayoutOrder})
+ local function reflow()
+  local w=tiles.AbsoluteSize.X;local cols=w>=735 and 3 or w>=480 and 2 or 1
+  grid.FillDirectionMaxCells=cols;grid.CellSize=U(1/cols,-(cols-1)*8/cols,0,82)
+  local rows=math.ceil(#attached/cols);tiles.Visible=rows>0;tiles.Size=U(1,0,0,rows>0 and rows*82+(rows-1)*8 or 0)
+ end
+ c:connect(tiles,tiles:GetPropertyChangedSignal("AbsoluteSize"),reflow)
+ function h:RemoveAttachment(id) local ref=refs[id];if not ref then return false end;refs[id]=nil;local i=table.find(attached,ref.Model);if i then table.remove(attached,i) end;ref.Root:Destroy();reflow();callback(c,o.OnRemoveAttachment,id);return true end
+ local seq=0
+ function h:AddAttachment(item)
+  local a=type(item)=="table" and table.clone(item) or {Name=tostring(item)};seq=seq+1;a.Id=a.Id or seq;a.Name=tostring(a.Name or "Attachment");a.Progress=math.clamp(tonumber(a.Progress) or 1,0,1)
+  if refs[a.Id] then return false end;table.insert(attached,a)
+  local tile=c:frame(tiles,{Name="Attachment",Size=U(1,0,0,82),LayoutOrder=seq},"Elevated");c:radius(tile,7);c:stroke(tile,"Border")
+  local kind=tostring(a.Kind or "File"):upper();local short=kind:sub(1,3);if kind:find("CSV",1,true) then short="CSV" elseif kind:find("DOCUMENT",1,true) then short="DOC" elseif kind:find("CODE",1,true) then short="</>" end
+  local icon=c:frame(tile,{Position=U(0,8,0,10),Size=U(0,32,0,32)},"Secondary");c:radius(icon,6)
+  c:text(icon,short,{Size=U(1,0,1,0),TextSize=10,Font=Enum.Font.GothamMedium,TextXAlignment=Enum.TextXAlignment.Center},"Primary")
+  c:text(tile,a.Name,{Position=U(0,48,0,10),Size=U(1,-84,0,21),TextSize=13,Font=Enum.Font.GothamMedium},"Text")
+  local x=c:button(tile,"×",{Position=U(1,-31,0,7),Size=U(0,24,0,24),BackgroundTransparency=1,TextSize=15},"Secondary");c:radius(x,5);c:connect(x,x.Activated,function() h:RemoveAttachment(a.Id) end)
+  local status=c:text(tile,"",{Position=U(0,48,0,30),Size=U(1,-56,0,21),TextSize=11},"Muted")
+  local progressArea=c:frame(tile,{Position=U(0,8,1,-16),Size=U(1,-16,0,7),BackgroundTransparency=1});local fill=meter(c,progressArea,a.Progress)
+  refs[a.Id]={Model=a,Root=tile,Label=status,Fill=fill};h:SetAttachmentProgress(a.Id,a.Progress);reflow();return a.Id
+ end
+ function h:SetAttachmentProgress(id,value) local ref=refs[id];if not ref then return false end;value=math.clamp(value,0,1);ref.Model.Progress=value;ref.Label.Text=tostring(ref.Model.Size or "").." · "..(value==1 and "Ready" or math.floor(value*100+.5).."%");ref.Fill.Size=U(value,0,1,0);c:bind(ref.Fill,"BackgroundColor3",value==1 and "Success" or "Primary");return true end
+ for _,a in ipairs(o.Attachments or {}) do h:AddAttachment(a) end
+ if hasAttach then for _,a in ipairs(o.Presets or {}) do act(c,menu,a.Name,function() h:AddAttachment(a);menu.Visible=false end) end
+  if o.OnAttach then for _,kind in ipairs({"Image","Video","Document / CSV","Code"}) do act(c,menu,kind,function() menu.Visible=false;callback(c,o.OnAttach,h,kind) end) end end
+ end
+ local box=input(c,h.Root,"Ask me anything…","");box.MultiLine=true;box.Size=U(1,0,0,76);box.TextWrapped=true;box.TextYAlignment=Enum.TextYAlignment.Top;h.Input=box
+ local suggestions=o.Suggestions or {};if #suggestions>0 then local rows=c:frame(h.Root,{Name="Suggestions",Size=U(1,0,0,30),BackgroundTransparency=1})
+  local chips=c:create("UIGridLayout",rows,{CellPadding=U(0,6,0,6),CellSize=U(1,0,0,28),SortOrder=Enum.SortOrder.LayoutOrder})
+  local function arrange() local width=rows.AbsoluteSize.X;local n=width>=580 and 3 or width>=350 and 2 or 1;chips.FillDirectionMaxCells=n;chips.CellSize=U(1/n,-(n-1)*6/n,0,28);local count=math.ceil(#suggestions/n);rows.Size=U(1,0,0,count*28+(count-1)*6) end
+  for i,txt in ipairs(suggestions) do local b=act(c,rows,txt,function() box.Text=txt;box:CaptureFocus() end);b.LayoutOrder=i;b.BackgroundTransparency=1;b.TextSize=12 end
+  arrange();c:connect(rows,rows:GetPropertyChangedSignal("AbsoluteSize"),arrange)
+ end
+ local hint=label(c,h.Root,"","Danger");hint.Visible=false;local bottom=line(c,h.Root);h.AutoSync=o.AutoSync==true;local sync
+ sync=act(c,bottom,h.AutoSync and "✓ Auto-sync" or "○ Auto-sync",function() h.AutoSync=not h.AutoSync;sync.Text=h.AutoSync and "✓ Auto-sync" or "○ Auto-sync";callback(c,o.OnAutoSync,h.AutoSync) end,.5);flat(c,sync,"Muted")
+ function h:Submit() if box.Text:match("%S") then local msg=box.Text;local copy={};for i,v in ipairs(attached) do copy[i]=table.clone(v) end;box.Text="";hint.Text="";hint.Visible=false;for _,ref in pairs(refs) do ref.Root:Destroy() end;attached={};refs={};reflow();callback(c,o.OnSubmit,msg,copy,h.Model,h.AutoSync) else hint.Text="Enter a prompt first.";hint.Visible=true end end
+ local run=act(c,bottom,"Run agent  ↗",function() h:Submit() end,.5);c:bind(run,"BackgroundColor3","Primary");c:bind(run,"TextColor3","PrimaryText");reflow();return h
+end
+function M.AgentProgress(c,p,o)
+ o=o or {};if o.Variant=="search-stream" then return M.CommandSearchStream(c,p,o) end
+ local h=block(c,p,o,"Agent workflow");local stages=clone(o.Stages or {"Queued","Working","Awaiting review","Complete"});assert(#stages>0,"Stages cannot be empty")
+ local controls=c:frame(h.Root,{Name="WorkflowControls",Size=U(1,0,0,30),BackgroundTransparency=1})
+ local s=label(c,controls,"","Text");s.Size=U(1,-100,1,0);s.TextSize=11
+ local pause=act(c,controls,"Pause",function() if h.Completed then h.Paused=false;h:SetStage(1);callback(c,o.OnPause,false) else h:SetPaused(not h.Paused) end end);pause.Name="WorkflowPause";pause.Position=U(1,-96,0,1);pause.Size=U(0,64,0,27);pause.TextSize=11
+ local add=act(c,controls,"+",function() h:AddStage({Title="Follow-up review "..tostring(#stages+1),Detail="Locally added workflow checkpoint."}) end);add.Name="WorkflowAdd";add.Position=U(1,-27,0,1);add.Size=U(0,27,0,27);add.TextSize=18
+ local rule=divider(c,h.Root);rule.Name="WorkflowHeaderRule";rule.BackgroundTransparency=.4
+ local bar=meter(c,h.Root,0);bar.Name="WorkflowProgress";local stageList=col(c,h.Root,"WorkflowStages");local buttons,durations,icons,rows={},{},{},{}
+ local panel=col(c,h.Root,"WorkflowDetail");panel.BackgroundTransparency=0;c:bind(panel,"BackgroundColor3","Elevated");c:radius(panel,10);c:stroke(panel,"Border");c:pad(panel,10)
+ local info=c:frame(panel,{Name="WorkflowDetailHeader",Size=U(1,0,0,48),BackgroundTransparency=1})
+ local tile=c:frame(info,{Name="WorkflowIllustration",Position=U(0,0,0,0),Size=U(0,44,0,44),ClipsDescendants=true},"Secondary");c:radius(tile,8);c:stroke(tile,"Border")
+ local pict=c:text(tile,"✦",{Name="WorkflowIcon",Size=U(1,0,1,0),TextSize=20,TextXAlignment=Enum.TextXAlignment.Center},"Primary")
+ local image=c:create("ImageLabel",tile,{Name="WorkflowImage",Size=U(1,0,1,0),BackgroundTransparency=1,ScaleType=Enum.ScaleType.Fit,Visible=false});c:radius(image,8)
+ local title=c:text(info,"",{Name="WorkflowDetailTitle",Position=U(0,54,0,2),Size=U(1,-54,0,21),TextSize=13,TextTruncate=Enum.TextTruncate.AtEnd},"Text");c:font(title,Enum.Font.GothamMedium)
+ local meta=c:text(info,"",{Name="WorkflowDetailStatus",Position=U(0,54,0,25),Size=U(1,-54,0,18),TextSize=10,TextTruncate=Enum.TextTruncate.AtEnd},"Muted")
+ local summary=label(c,panel,"","Text");summary.Name="WorkflowSummary";summary.TextWrapped=true;summary.TextTruncate=Enum.TextTruncate.None;summary.AutomaticSize=Enum.AutomaticSize.Y;summary.TextSize=12
+ local preview=c:frame(panel,{Name="WorkflowPreview",Size=U(1,0,0,100),BackgroundTransparency=1,ClipsDescendants=true,Visible=false});c:radius(preview,7)
+ local previewStage=nil
+ local extra=label(c,panel,"","Muted");extra.Name="WorkflowFullDetail";extra.TextWrapped=true;extra.TextTruncate=Enum.TextTruncate.None;extra.AutomaticSize=Enum.AutomaticSize.Y;extra.TextSize=11;extra.Visible=false
+ local expand=act(c,panel,"Show details  +",function() h:SetDetailExpanded(not h.DetailExpanded) end);expand.Name="WorkflowExpand";expand.Size=U(1,0,0,25);expand.TextSize=11;flat(c,expand,"Muted")
+ h.DetailExpanded=false;h.InspectedStage=1
+ h.Paused=o.Paused==true;h.Stage=1;h.Completed=false;h.Progress=0;h.StageProgress=0;h.StageCount=#stages
+ local dead,pending=false,false;local timerGeneration=0;local interval=.15;local elapsed=0
+ local function record(v) return type(v)=="table" and v or {Title=tostring(v)} end
+ local function duration() local t=record(stages[h.Stage]);return math.clamp(tonumber(t.Seconds or o.StepSeconds) or 2.4,.3,120) end
+ local function canRun()
+  if dead or h.Paused or h.Completed or not o.Simulate or not task or not task.delay then return false end
+  if not h.Root.Parent then return false end
+  local object=h.Root
+  while object do
+   if object:IsA("GuiObject") and object.Visible==false then return false end
+   if object:IsA("ScreenGui") and object.Enabled==false then return false end
+   object=object.Parent
+  end
+  return true
+ end
+ local function invalidate() timerGeneration=timerGeneration+1;pending=false end
+ local schedule
+ local function render(animate)
+  h.StageCount=#stages;h.StageProgress=h.Completed and 1 or math.clamp(elapsed/duration(),0,1)
+  h.Progress=h.Completed and 1 or math.clamp((h.Stage-1+h.StageProgress)/#stages,0,1)
+  local state=h.Completed and "Complete" or (h.Paused and "Paused" or "Running")
+  s.Text=string.format("%s · %d/%d · %d%%",state,h.Stage,#stages,math.floor(h.Progress*100+.5))
+  pause.Text=h.Completed and "Replay" or (h.Paused and "Resume" or "Pause")
+  local inspected=record(stages[h.InspectedStage] or stages[h.Stage])
+  local detailState=(h.InspectedStage<h.Stage or h.Completed) and "Complete" or (h.InspectedStage==h.Stage and (h.Paused and "Paused" or "In progress") or "Queued")
+  meta.Text=detailState..(inspected.Timestamp and " · "..tostring(inspected.Timestamp) or inspected.Duration and " · "..tostring(inspected.Duration) or "")
+  local size=U(h.Progress,0,1,0);if c.Tween and animate then c:Tween(bar,{Size=size},.14) else bar.Size=size end
+  for n,b in ipairs(buttons) do
+   local t=record(stages[n]);local done=n<h.Stage or h.Completed;local active=n==h.Stage and not h.Completed
+   local tone=done and "Success" or active and "Primary" or "Muted"
+   c:bind(b,"TextColor3",active and "Text" or tone);c:bind(icons[n],"TextColor3",tone)
+   rows[n].BackgroundTransparency=active and 0 or 1
+   icons[n].Text=done and "✓" or active and (h.Paused and "Ⅱ" or "◉") or "○"
+   durations[n].Text=done and (t.Duration or "Done") or active and (h.Paused and "Paused" or tostring(math.floor(h.StageProgress*100+.5)).."%") or "Queued"
+  end
+ end
+ local function appendRow(i)
+  local t=record(stages[i]);local row=c:frame(stageList,{Name="WorkflowStep",Size=U(1,0,0,34),BackgroundTransparency=1});c:bind(row,"BackgroundColor3","Elevated");c:radius(row,5)
+  rows[i]=row
+  icons[i]=c:text(row,"○",{Position=U(0,5,0,0),Size=U(0,20,1,0),TextSize=13,TextXAlignment=Enum.TextXAlignment.Center},"Muted")
+  local b=act(c,row,t.Title or t.Label,function() h:Inspect(i) end);flat(c,b);b.Position=U(0,29,0,0);b.Size=U(1,-98,1,0);b.TextSize=12;b.TextTruncate=Enum.TextTruncate.AtEnd;buttons[i]=b
+  durations[i]=c:text(row,"Queued",{Position=U(1,-65,0,0),Size=U(0,60,1,0),TextSize=10,TextXAlignment=Enum.TextXAlignment.Right,TextTruncate=Enum.TextTruncate.AtEnd},"Muted")
+ end
+ function h:SetDetailExpanded(expanded)
+  h.DetailExpanded=expanded==true and extra.Text~=""
+  extra.Visible=h.DetailExpanded;expand.Text=h.DetailExpanded and "Hide details  −" or "Show details  +"
+  callback(c,o.OnDetailExpanded,h.DetailExpanded,h.InspectedStage)
+ end
+ function h:Inspect(i)
+  local v=stages[i];if not v or dead then return false end;local t=record(v);h.InspectedStage=i
+  title.Text=tostring(t.Title or t.Label or "Workflow step");summary.Text=tostring(t.Summary or t.Status or t.Detail or "Waiting for a local workflow update.")
+  extra.Text=t.Summary and tostring(t.Detail or "") or tostring(t.Log or "")
+  expand.Visible=extra.Text~="";h.DetailExpanded=false;extra.Visible=false;expand.Text="Show details  +"
+  if previewStage~=i then clear(preview);previewStage=i;preview.Visible=type(t.RenderPreview)=="function"
+   if preview.Visible then callback(c,t.RenderPreview,preview,v) end
+  end
+  local src=assetImage(t.Image);image.Visible=src~=nil;image.Image=src or "";pict.Visible=src==nil;pict.Text=tostring(t.Icon or "✦"):sub(1,16)
+  render(false);callback(c,o.OnInspect,i,v);return true
+ end
+ function h:SetPaused(v)
+  if dead then return end;h.Paused=v==true;invalidate();render(false);callback(c,o.OnPause,h.Paused);if schedule then schedule() end
+ end
+ function h:SetStage(i)
+  if dead then return end;h.Stage=math.clamp(math.floor(i),1,#stages);h.Completed=false;elapsed=0;render(true);if schedule then schedule() end
+ end
+ function h:AddStage(value)
+  if dead or #stages>=100 then return false end
+  local resumed=h.Completed;table.insert(stages,record(value));appendRow(#stages)
+  if resumed then h.Stage=#stages;h.Completed=false;elapsed=0 end
+  render(true);callback(c,o.OnAddStage,stages[#stages],#stages);if schedule then schedule() end;return true
+ end
+ function h:Advance(seconds)
+  if dead or h.Paused or h.Completed then return false end
+  elapsed=elapsed+math.clamp(tonumber(seconds) or interval,0,120)
+  while elapsed>=duration() and not h.Completed do
+   elapsed=elapsed-duration()
+   callback(c,o.OnStageComplete,h.Stage,stages[h.Stage]);if h.Stage>=#stages then h.Completed=true;elapsed=0;callback(c,o.OnComplete) else h.Stage=h.Stage+1;h:Inspect(h.Stage) end
+  end
+  render(true);return true
+ end
+ schedule=function()
+  if pending or not canRun() then return end
+  pending=true;local id=timerGeneration
+  task.delay(interval,function()
+   if id~=timerGeneration or dead then return end
+   pending=false;if not canRun() then return end
+   h:Advance(interval);schedule()
+  end)
+ end
+ for i=1,#stages do appendRow(i) end
+ local function visibilityChanged()
+  if canRun() then schedule() else invalidate() end
+ end
+ if h.Root.Destroying then c:connect(h.Root,h.Root.Destroying,function() dead=true;invalidate() end) end
+ local node=h.Root
+ while node do
+  if node:IsA("GuiObject") then c:connect(h.Root,node:GetPropertyChangedSignal("Visible"),visibilityChanged) end
+  if node:IsA("ScreenGui") then c:connect(h.Root,node:GetPropertyChangedSignal("Enabled"),visibilityChanged) end
+  node=node.Parent
+ end
+ local destroy=h.Destroy;function h:Destroy() if dead then return end;dead=true;invalidate();destroy() end
+ h:SetStage(o.Stage or 1);h:Inspect(h.Stage);schedule();return h
+end
+function M.CommandSearchStream(c,p,o)
+ o=o or {};local h=block(c,p,o,"Command & search");local stat=label(c,h.Root,"","Muted");local q=input(c,h.Root,"Search local results",o.Query or "");local pane=col(c,h.Root,"Results");local data=clone(o.Results);local query=q.Text:lower()
+ local latency=o.Latency;local count=o.QueryCount;local logs=col(c,h.Root,"Activity");local trace={}
+ function h:AddTrace(entry) local v=type(entry)=="table" and entry or {Title=entry};table.insert(trace,v);local r=line(c,logs);label(c,r,v.Title or v.Message,nil,.72);label(c,r,v.Status or v.Duration,"Muted",.28);if #trace>50 then table.remove(trace,1);for _,x in ipairs(logs:GetChildren()) do if x:IsA("GuiObject") then x:Destroy();break end end end end
+ for _,v in ipairs(o.Trace or {}) do h:AddTrace(v) end
+ local function draw() clear(pane);local grouped,order={},{};local hits=0
+  for _,r in ipairs(data) do local title=tostring(r.Title or r.Label or "Result");local cat=tostring(r.Category or "Results");local match=(title.." "..cat.." "..tostring(r.Source or "").." "..tostring(r.Detail or "")):lower()
+   if match:find(query,1,true) then if not grouped[cat] then grouped[cat]={};table.insert(order,cat) end;table.insert(grouped[cat],r);hits=hits+1 end
+  end
+  stat.Text=string.format("%d result(s)%s%s",hits,count and ("  ·  "..count.." queries") or "",latency and ("  ·  "..latency.." ms") or "")
+  local remaining=math.clamp(o.MaxVisible or 30,1,100)
+  for _,cat in ipairs(order) do if remaining<=0 then break end;label(c,pane,cat,"Muted");for _,r in ipairs(grouped[cat]) do if remaining<=0 then break end;remaining=remaining-1;local row=line(c,pane);act(c,row,r.Title or r.Label or "Result",function() callback(c,o.OnSelect,r) end,.68);act(c,row,r.Source or "Local",function() callback(c,o.OnSource,r.Source,r) end,.32);if r.Detail then label(c,pane,r.Detail,"Muted") end end end
+  if hits==0 then label(c,pane,"No matches","Muted") end
+ end
+ function h:SetResults(results,ms,n) data=clone(results);latency=ms;count=n;draw() end
+ function h:SetQuery(text) q.Text=tostring(text);query=q.Text:lower();draw() end
+ c:connect(q,q:GetPropertyChangedSignal("Text"),function() query=q.Text:lower();draw() end)
+ c:connect(q,q.FocusLost,function(enter) if enter then callback(c,o.OnSearch,q.Text,h) end end);draw();return h
+end
+function M.TokenUsage(c,p,o)
+ o=o or {};local h=block(c,p,o,"Token usage");local ctx=col(c,h.Root,"Context");ctx.Visible=o.Variant~="limits-only";local quota=col(c,h.Root,"Plan");quota.Visible=o.Variant~="context-only"
+ local contextHead=c:frame(ctx,{Name="ContextHeader",Size=U(1,0,0,46),BackgroundTransparency=1})
+ local contextTitle=label(c,contextHead,o.ContextLabel or "Context window","Text");contextTitle.Position=U(0,0,0,0);contextTitle.Size=U(1,-76,0,22);contextTitle.Font=Enum.Font.GothamMedium
+ if c.InfoTip and o.ShowInfo~=false then
+  contextTitle.Size=U(1,-106,0,22)
+  local info=c:InfoTip(contextHead,{Title="Context usage",Description=o.Info or "Values are supplied by the caller. The meter shows the proportion of the configured context limit; it does not read a live account or billing service.",IconSize=22,Width=270,Height=110})
+  info.Root.Position=U(1,-100,0,2);h.ContextInfo=info
+ end
+ local s=label(c,contextHead,"","Muted");s.Position=U(0,0,0,23);s.Size=U(1,0,0,20);s.TextSize=12
+ local bar=c:frame(ctx,{Size=U(1,0,0,8),ClipsDescendants=true},"Elevated");c:radius(bar,4)
+ local legend=col(c,ctx,"Breakdown");local tokens={"Chart1","Chart2","Chart3","Chart4","Chart5"}
+ local function num(v)
+  if v>=1000000 then return string.format("%.2fM",v/1000000):gsub("0+M$","M"):gsub("%.M$","M") end
+  if v>=1000 then return string.format("%.1fk",v/1000):gsub("%.0k$","k") end
+  return tostring(v)
+ end
+ function h:SetSegments(segments,limit)
+  limit=math.max(1,limit);clear(bar);clear(legend);local offset,total=0,0;for _,v in ipairs(segments) do total=total+math.max(0,v.Value) end
+  s.Text=string.format("%s / %s tokens  ·  %d%%",num(total),num(limit),math.floor(total/limit*100));h.Total=total;h.Limit=limit
+  for i,v in ipairs(segments) do
+   local token=v.Token or tokens[(i-1)%#tokens+1];local width=math.min(math.max(0,1-offset),math.max(0,v.Value)/limit)
+   if width>0 then c:frame(bar,{Position=U(offset,0,0,0),Size=U(width,0,1,0)},token) end;offset=offset+width
+   local r=c:frame(legend,{Name="TokenLegendRow",Size=U(1,0,0,24),BackgroundTransparency=1})
+   local dot=c:frame(r,{Name="TokenSwatch",Position=U(0,2,0,8),Size=U(0,8,0,8)},token);c:radius(dot,4)
+   local item=act(c,r,tostring(v.Label or "Tokens"),function() callback(c,o.OnInspectSegment,v) end);flat(c,item);item.Position=U(0,16,0,0);item.Size=U(1,-85,1,0);item.TextSize=11;item.TextTruncate=Enum.TextTruncate.AtEnd
+   c:text(r,num(v.Value),{Position=U(1,-64,0,0),Size=U(0,64,1,0),TextSize=11,TextXAlignment=Enum.TextXAlignment.Right,TextTruncate=Enum.TextTruncate.AtEnd},"Muted")
+  end
+ end
+ function h:Set(used,limit) self:SetSegments({{Label="Used",Value=used}},limit) end
+ local compact;h.Compacted=false;compact=act(c,contextHead,"Compact",function() h.Compacted=not h.Compacted;compact.Text=h.Compacted and "Compacted" or "Compact";callback(c,o.OnCompact,h.Compacted) end);compact.Position=U(1,-72,0,0);compact.Size=U(0,72,0,26);compact.TextSize=11;function h:SetQuotas(quotas)
+  clear(quota);divider(c,quota);local head=line(c,quota);label(c,head,o.PlanName or "Plan usage limits",nil,.76);pill(c,head,o.PlanStatus or "Active","Success",.24)
+  for _,v in ipairs(quotas) do local pct=math.clamp(v.Usage or 0,0,1);local r=line(c,quota,23);label(c,r,v.Label or "Quota",nil,.48);local t=label(c,r,v.Reset and ("Resets "..v.Reset) or "","Muted",.36);t.TextSize=11;t.TextXAlignment=Enum.TextXAlignment.Right;local val=label(c,r,math.floor(pct*100+.5).."%","Text",.16);val.TextXAlignment=Enum.TextXAlignment.Right;meter(c,quota,pct) end
+ end
+ h:SetSegments(o.Segments or {{Label="Used",Value=o.Used or 0}},o.Limit or 10000);h:SetQuotas(o.Quotas or {{Label="5-hour burst",Usage=0},{Label="Weekly, all models",Usage=0}});return h
+end
+function M.KanbanBoard(c,p,o)
+ o=o or {};local h=block(c,p,o,"Board")
+ local lanes,laneLabels={},{}
+ for _,v in ipairs(o.Columns or {"Backlog","In progress","Done"}) do
+  local id=type(v)=="table" and (v.Id or v.id or v.Label or v.label) or v
+  if id~=nil and laneLabels[id]==nil then table.insert(lanes,id);laneLabels[id]=tostring(type(v)=="table" and (v.Label or v.label or id) or v) end
+ end
+ assert(#lanes>0,"Columns cannot be empty")
+ local query="";local laneFilter,categoryFilter;local bins,counts,empty,records,ordered={},{},{},{},{};local serial=0
+ local categories,categorySeen={},{};local laneFilterControl,categoryControl
+ local toolbar=c:frame(h.Root,{Name="KanbanToolbar",Size=U(1,0,0,34),BackgroundTransparency=1})
+ local search=input(c,toolbar,"Search tasks or category","");search.TextSize=12
+ local function compactSelect(parent,options,current,onChanged)
+  if not c.Select then return nil end
+  local control=c:Select(parent,{Options=options,OnChanged=onChanged,TriggerText="Choose"});control:SetValue(current)
+  control.Root.Size=U(1,0,0,30);if control.Trigger then control.Trigger.Size=U(1,0,1,0);control.Trigger.TextSize=11 end
+  return control
+ end
+ local laneOptions={{Label="All columns",Value="__all"}};for _,id in ipairs(lanes) do table.insert(laneOptions,{Label=laneLabels[id],Value=id}) end
+ local leftFilter=c:frame(toolbar,{Name="KanbanLaneFilter",Size=U(0,112,0,30),BackgroundTransparency=1})
+ local rightFilter=c:frame(toolbar,{Name="KanbanCategoryFilter",Size=U(0,112,0,30),BackgroundTransparency=1})
+ local laneButton,categoryButton
+ laneFilterControl=compactSelect(leftFilter,laneOptions,"__all",function(value) if value=="__all" then h:SetLaneFilter(nil) else h:SetLaneFilter(value) end end)
+ categoryControl=compactSelect(rightFilter,{{Label="All categories",Value="__all"}},"__all",function(value) if value=="__all" then h:SetCategoryFilter(nil) else h:SetCategoryFilter(value) end end)
+ if not laneFilterControl then laneButton=act(c,leftFilter,"All columns",function() local i=laneFilter and table.find(lanes,laneFilter) or 0;h:SetLaneFilter(i<#lanes and lanes[i+1] or nil) end);laneButton.TextSize=11 end
+ if not categoryControl then categoryButton=act(c,rightFilter,"All categories",function() local i=categoryFilter and table.find(categories,categoryFilter) or 0;h:SetCategoryFilter(i<#categories and categories[i+1] or nil) end);categoryButton.TextSize=11 end
+ local create=act(c,toolbar,"+ New task",function() h:OpenCreate() end);create.Name="KanbanCreate";create.TextSize=11;c:bind(create,"BackgroundColor3","Primary");c:bind(create,"TextColor3","PrimaryText")
+ local toolbarWidth
+ local function toolbarLayout()
+  local width=toolbar.AbsoluteSize.X;if width==toolbarWidth then return end;toolbarWidth=width
+  if width>=560 then
+   toolbar.Size=U(1,0,0,34);search.Size=U(0,math.min(256,width-334),0,30)
+   leftFilter.Position=U(1,-326,0,0);leftFilter.Size=U(0,112,0,30)
+   rightFilter.Position=U(1,-208,0,0);rightFilter.Size=U(0,112,0,30);create.Position=U(1,-90,0,0);create.Size=U(0,90,0,30)
+  elseif width>=330 then
+   toolbar.Size=U(1,0,0,68);search.Size=U(1,0,0,30)
+   leftFilter.Position=U(0,0,0,36);leftFilter.Size=U(1/3,-4,0,30)
+   rightFilter.Position=U(1/3,2,0,36);rightFilter.Size=U(1/3,-4,0,30);create.Position=U(2/3,4,0,36);create.Size=U(1/3,-4,0,30)
+  else
+   toolbar.Size=U(1,0,0,104);search.Size=U(1,0,0,30)
+   leftFilter.Position=U(0,0,0,36);leftFilter.Size=U(.5,-3,0,30)
+   rightFilter.Position=U(.5,3,0,36);rightFilter.Size=U(.5,-3,0,30);create.Position=U(0,0,0,72);create.Size=U(1,0,0,30)
+  end
+ end
+ toolbarLayout();c:connect(toolbar,toolbar:GetPropertyChangedSignal("AbsoluteSize"),toolbarLayout)
+ local board=c:create("ScrollingFrame",h.Root,{Name="KanbanLanes",Size=U(1,0,0,90),BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=U(0,0,0,0),AutomaticCanvasSize=Enum.AutomaticSize.None,ScrollingDirection=Enum.ScrollingDirection.X,ScrollBarThickness=4,ClipsDescendants=true});c:bind(board,"ScrollBarImageColor3","Muted")
+ for _,id in ipairs(lanes) do
+  local bin=c:frame(board,{Name="KanbanLane",Size=U(1,0,0,90),BackgroundTransparency=.6},"Elevated");bins[id]=bin;c:radius(bin,10);c:stroke(bin,"Border")
+  local head=c:text(bin,laneLabels[id],{Name="KanbanLaneTitle",Position=U(0,12,0,8),Size=U(1,-56,0,20),TextSize=12,TextTruncate=Enum.TextTruncate.AtEnd},"Text");c:font(head,"SemiBold")
+  local counter=c:frame(bin,{Position=U(1,-36,0,9),Size=U(0,24,0,18),BackgroundTransparency=.35},"Secondary");c:radius(counter,5)
+  counts[id]=c:text(counter,"0",{Name="KanbanLaneCount",Size=U(1,0,1,0),TextSize=10,TextXAlignment=Enum.TextXAlignment.Center},"Muted")
+  empty[id]=c:text(bin,"No matching tasks",{Name="KanbanEmpty",Position=U(0,12,0,40),Size=U(1,-24,0,24),TextSize=11},"Muted")
+ end
+ local gap=12;local function refresh()
+  local shown,height={},{};local displayed={}
+  for _,lane in ipairs(lanes) do shown[lane]=0;height[lane]=36;bins[lane].Visible=not laneFilter or laneFilter==lane;if bins[lane].Visible then table.insert(displayed,lane) end end
+  for _,entry in ipairs(ordered) do
+   local rec=entry.Record;local hay=(tostring(rec.Title or "").." "..tostring(rec.Category or "").." "..tostring(rec.Description or "").." "..tostring(rec.Code or "")):lower()
+   entry.Root.Visible=(query=="" or hay:find(query,1,true)~=nil) and (not categoryFilter or rec.Category==categoryFilter)
+   if entry.Root.Visible then
+    local lane=rec.Column;entry.Root.Position=U(0,8,0,height[lane]);entry.Root.Size=U(1,-16,0,entry.Height)
+    height[lane]=height[lane]+entry.Height+8;shown[lane]=shown[lane]+1
+   end
+  end
+  local width=math.max(1,math.floor(board.AbsoluteSize.X+.5));local horizontal=width>=540 and #displayed>1
+  local laneWidth=horizontal and math.max(170,math.floor((width-gap*(#displayed-1))/#displayed)) or math.max(156,width)
+  local maxHeight,totalHeight,totalWidth=0,0,0
+  for _,lane in ipairs(lanes) do counts[lane].Text=tostring(shown[lane]);empty[lane].Visible=shown[lane]==0 end
+  for i,lane in ipairs(displayed) do
+   local bh=math.max(80,height[lane])
+   bins[lane].Position=U(0,horizontal and (i-1)*(laneWidth+gap) or 0,0,horizontal and 0 or totalHeight)
+   bins[lane].Size=U(0,laneWidth,0,bh);maxHeight=math.max(maxHeight,bh);totalHeight=totalHeight+bh+gap
+  end
+  if horizontal then
+   totalWidth=laneWidth*#displayed+gap*math.max(0,#displayed-1);local bh=maxHeight+(totalWidth>width and 6 or 0)
+   for _,lane in ipairs(displayed) do bins[lane].Size=U(0,laneWidth,0,maxHeight) end
+   board.Size=U(1,0,0,bh);board.CanvasSize=U(0,totalWidth,0,bh)
+  else
+   totalHeight=math.max(0,totalHeight-gap);local extra=laneWidth>width and 6 or 0;board.Size=U(1,0,0,totalHeight+extra);board.CanvasSize=U(0,laneWidth,0,totalHeight)
+  end
+  h.ColumnCount=horizontal and #displayed or math.min(1,#displayed)
+ end
+ local boardWidth
+ c:connect(board,board:GetPropertyChangedSignal("AbsoluteSize"),function() local w=board.AbsoluteSize.X;if w~=boardWidth then boardWidth=w;refresh() end end)
+ function h:SetQuery(value) query=tostring(value or ""):lower();search.Text=tostring(value or "");refresh() end
+ function h:SetLaneFilter(value) if value and not bins[value] then return false end;laneFilter=value;if laneFilterControl then laneFilterControl:SetValue(value or "__all") elseif laneButton then laneButton.Text=value and laneLabels[value] or "All columns" end;refresh();return true end
+ function h:SetCategoryFilter(value) if value and not categorySeen[value] then return false end;categoryFilter=value;if categoryControl then categoryControl:SetValue(value or "__all") elseif categoryButton then categoryButton.Text=value or "All categories" end;refresh();return true end
+ c:connect(search,search:GetPropertyChangedSignal("Text"),function() local value=search.Text:lower();if value~=query then query=value;refresh() end end)
+ local function rememberCategory(category)
+  if type(category)~="string" or category=="" or categorySeen[category] then return end;categorySeen[category]=true;table.insert(categories,category)
+  if categoryControl then local options={{Label="All categories",Value="__all"}};for _,v in ipairs(categories) do table.insert(options,{Label=v,Value=v}) end;categoryControl:SetOptions(options);categoryControl:SetValue(categoryFilter or "__all") end
+ end
+ local function updateMove(entry)
+  local index=table.find(lanes,entry.Record.Column) or 1
+  if entry.Prev then entry.Prev.Active=index>1;entry.Prev.Selectable=index>1;entry.Prev.TextTransparency=index>1 and 0 or .6 end
+  if entry.Next then entry.Next.Active=index<#lanes;entry.Next.Selectable=index<#lanes;entry.Next.TextTransparency=index<#lanes and 0 or .6 end
+  if entry.Select then entry.Select:SetValue(entry.Record.Column) end
+ end
+ function h:Move(id,lane)
+  local entry=records[id];if not entry or not bins[lane] then return false end
+  local rec=entry.Record;if rec.Column==lane then return true end;rec.Column=lane;entry.Root.Parent=bins[lane]
+  updateMove(entry);refresh();callback(c,o.OnMove,id,lane);return true
+ end
+ function h:Remove(id)
+  local entry=records[id];if not entry then return false end
+  records[id]=nil;for i,v in ipairs(ordered) do if v==entry then table.remove(ordered,i);break end end;entry.Root:Destroy();refresh();callback(c,o.OnRemove,id,entry.Record);return true
+ end
+ function h:Add(value,quiet)
+  local rec=type(value)=="table" and table.clone(value) or {Title=tostring(value)}
+  rec.Title=tostring(rec.Title or rec.title or "")
+  if #ordered>=100 or not rec.Title:match("%S") then return false end
+  if rec.Id==nil then repeat serial=serial+1;rec.Id="local-task-"..serial until not records[rec.Id] end
+  if records[rec.Id] then return false end
+  rec.Column=bins[rec.Column] and rec.Column or lanes[1];rememberCategory(rec.Category)
+  local hasDesc=type(rec.Description)=="string" and rec.Description~="";local hasCategory=type(rec.Category)=="string" and rec.Category~=""
+  local cardHeight=102+(hasDesc and 29 or 0)+(hasCategory and 20 or 0)
+  local card=c:frame(bins[rec.Column],{Name="KanbanTask",Size=U(1,-16,0,cardHeight)},"Surface");c:radius(card,10);c:stroke(card,"Border")
+  local code=c:text(card,tostring(rec.Code or rec.Id),{Position=U(0,10,0,7),Size=U(1,-72,0,18),TextSize=10,TextTruncate=Enum.TextTruncate.AtEnd},"Muted")
+  local priority=tostring(rec.Priority or "Medium");local tone=priority=="Urgent" and "Danger" or priority=="High" and "Warning" or "Muted"
+  local tag=c:frame(card,{Name="TaskPriority",Position=U(1,-62,0,8),Size=U(0,52,0,17),BackgroundTransparency=.9},tone);c:radius(tag,5)
+  c:text(tag,priority,{Size=U(1,0,1,0),TextSize=10,TextXAlignment=Enum.TextXAlignment.Center,TextTruncate=Enum.TextTruncate.AtEnd},tone)
+  local title=c:text(card,rec.Title,{Name="TaskTitle",Position=U(0,10,0,28),Size=U(1,-20,0,28),TextSize=12,TextWrapped=true,TextTruncate=Enum.TextTruncate.AtEnd},"Text");c:font(title,"SemiBold")
+  local y=58
+  if hasCategory then c:text(card,rec.Category,{Name="TaskCategory",Position=U(0,10,0,y),Size=U(1,-20,0,18),TextSize=10,TextTruncate=Enum.TextTruncate.AtEnd},"Muted");y=y+20 end
+  if hasDesc then c:text(card,rec.Description,{Name="TaskDescription",Position=U(0,10,0,y),Size=U(1,-20,0,27),TextSize=11,TextWrapped=true,TextTruncate=Enum.TextTruncate.AtEnd},"Muted") end
+  c:frame(card,{Position=U(0,10,1,-38),Size=U(1,-20,0,1),BackgroundTransparency=.35},"Border")
+  local entry={Record=rec,Root=card,Height=cardHeight};records[rec.Id]=entry;table.insert(ordered,entry)
+  local moveHolder=c:frame(card,{Position=U(0,10,1,-32),Size=U(1,-94,0,25),BackgroundTransparency=1})
+  local moveOptions={};for _,lane in ipairs(lanes) do table.insert(moveOptions,{Label=laneLabels[lane],Value=lane}) end
+  entry.Select=compactSelect(moveHolder,moveOptions,rec.Column,function(lane) h:Move(rec.Id,lane) end)
+  if entry.Select then entry.Select.Root.Size=U(1,0,0,25) end
+  local prev=act(c,card,"‹",function() local i=table.find(lanes,rec.Column) or 1;if i>1 then h:Move(rec.Id,lanes[i-1]) end end);prev.Name="TaskMoveLeft";prev.Position=U(1,-78,1,-32);prev.Size=U(0,22,0,25)
+  local next=act(c,card,"›",function() local i=table.find(lanes,rec.Column) or 1;if i<#lanes then h:Move(rec.Id,lanes[i+1]) end end);next.Name="TaskMoveRight";next.Position=U(1,-52,1,-32);next.Size=U(0,22,0,25)
+  local remove=act(c,card,"×",function() h:Remove(rec.Id) end);remove.Name="TaskRemove";remove.Position=U(1,-26,1,-32);remove.Size=U(0,20,0,25);flat(c,remove,"Muted");remove.TextXAlignment=Enum.TextXAlignment.Center
+  entry.Prev=prev;entry.Next=next;updateMove(entry);refresh();if not quiet then callback(c,o.OnAdd,rec) end;return rec.Id
+ end
+ function h:GetItems() local copy={};for _,entry in ipairs(ordered) do table.insert(copy,table.clone(entry.Record)) end;return copy end
+ for _,v in ipairs(o.Items or {}) do h:Add(v,true) end
+ local formModal,inlineForm
+ local function createForm(parent,close)
+  local form=col(c,parent,"KanbanCreateForm");c:pad(form,8)
+  label(c,form,"Task title","Muted");local title=input(c,form,"Required","")
+  label(c,form,"Category","Muted");local category=input(c,form,"e.g. Design","")
+  label(c,form,"Description","Muted");local description=input(c,form,"Optional details","");description.MultiLine=true;description.Size=U(1,0,0,54)
+  local lane,priority=laneFilter or lanes[1],"Medium"
+  -- Form choices are native in-place buttons instead of nested popup portals:
+  -- opening a Select portal would otherwise close the active modal.
+  label(c,form,"Starting column","Muted");local laneChoice
+  laneChoice=act(c,form,laneLabels[lane].."  ›",function() lane=lanes[(table.find(lanes,lane) or 1)%#lanes+1];laneChoice.Text=laneLabels[lane].."  ›" end);laneChoice.Name="TaskStartingColumn"
+  label(c,form,"Priority","Muted");local priorities={"Urgent","High","Medium","Low"};local priorityChoice
+  priorityChoice=act(c,form,priority.."  ›",function() priority=priorities[(table.find(priorities,priority) or 1)%#priorities+1];priorityChoice.Text=priority.."  ›" end);priorityChoice.Name="TaskPriorityChoice"
+  local errorText=label(c,form,"","Danger");errorText.Visible=false
+  local submit=act(c,form,"Create task",function()
+   local id=h:Add({Title=title.Text,Category=category.Text~="" and category.Text or nil,Description=description.Text~="" and description.Text or nil,Column=lane,Priority=priority})
+   if not id then errorText.Text="Enter a title (up to 100 tasks).";errorText.Visible=true;return end
+   close()
+  end);submit.Name="KanbanSubmit";c:bind(submit,"BackgroundColor3","Primary");c:bind(submit,"TextColor3","PrimaryText")
+ end
+ function h:OpenCreate()
+  if c.Modal then
+   if not formModal then
+    formModal=c:Modal(toolbar,{Name="KanbanTaskDialog",Title="Create new task",Width=420,Height=520,HideFooter=true,Render=function(scroll) createForm(scroll,function() formModal:Close() end) end})
+    formModal.Root.Size=U(0,0,0,0);if formModal.Trigger then formModal.Trigger.Active=false;formModal.Trigger.Selectable=false;formModal.Trigger.Text="";formModal.Trigger.BackgroundTransparency=1 end
+   end
+   formModal:Open()
+  else
+   if inlineForm then inlineForm:Destroy() end;inlineForm=col(c,h.Root,"KanbanInlineForm");createForm(inlineForm,function() inlineForm:Destroy();inlineForm=nil end)
+  end
+ end
+ refresh();return h
+end
+function M.AIChatThread(c,p,o)
+ o=o or {};local h=block(c,p,o,"Thread");local feed=col(c,h.Root,"Messages");local messages,entries={},{}
+ local function codePanel(parent,text)
+  text=tostring(text or "");local preview=text:sub(1,24000);local lines,widest=1,0
+  for line in (preview.."\n"):gmatch("(.-)\n") do widest=math.max(widest,#line);lines=lines+1 end
+  local contentWidth=math.clamp(widest*7+18,100,8000);local contentHeight=math.max(30,lines*16+12);local viewportHeight=math.min(176,contentHeight+4)
+  local scroll=c:create("ScrollingFrame",parent,{Name="CodeScroll",Size=U(1,0,0,viewportHeight),CanvasSize=U(0,contentWidth,0,contentHeight),AutomaticCanvasSize=Enum.AutomaticSize.None,ScrollingDirection=Enum.ScrollingDirection.XY,ScrollBarThickness=4,BackgroundTransparency=0,BorderSizePixel=0,ClipsDescendants=true});c:bind(scroll,"BackgroundColor3","Background");c:radius(scroll,6);c:bind(scroll,"ScrollBarImageColor3","Muted")
+  local box=c:create("TextBox",scroll,{Name="ArtifactText",Text=preview,Position=U(0,7,0,4),Size=U(0,contentWidth-14,0,contentHeight-8),BackgroundTransparency=1,BorderSizePixel=0,TextSize=11,Font=Enum.Font.Code,TextEditable=false,ClearTextOnFocus=false,MultiLine=true,TextWrapped=false,TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top});c:bind(box,"TextColor3","Text")
+  if #text>#preview then local notice=label(c,parent,"Preview limited to 24,000 bytes; callback receives the full text.","Muted");notice.TextSize=10 end
+  return box
+ end
+ local function disclosure(parent,name,summary,expanded,render)
+  local card=col(c,parent,name);card.BackgroundTransparency=0;c:bind(card,"BackgroundColor3","Elevated");c:radius(card,8);c:stroke(card,"Border");c:pad(card,8)
+  local content=col(c,card,"DisclosureBody");content.LayoutOrder=2;content.Visible=false
+  local state={Root=card,Body=content,Expanded=false,Mounted=false}
+  local toggle=act(c,card,"",function() state:SetExpanded(not state.Expanded) end);toggle.Name="DisclosureToggle";toggle.LayoutOrder=1;toggle.TextSize=11;toggle.TextTruncate=Enum.TextTruncate.AtEnd;flat(c,toggle,"Text")
+  function state:SetExpanded(value) self.Expanded=value==true;toggle.Text=(self.Expanded and "⌄  " or "›  ")..summary;if self.Expanded and not self.Mounted then self.Mounted=true;render(content,self) end;content.Visible=self.Expanded end
+  state:SetExpanded(expanded);return state
+ end
+ function h:AddMessage(msg)
+  if #messages>=100 then return false end
+  msg=table.clone(msg or {});table.insert(messages,msg);local index=#messages
+  local body=col(c,feed,"Message");body.BackgroundTransparency=0;c:bind(body,"BackgroundColor3",tostring(msg.Role or msg.role or ""):lower()=="user" and "Elevated" or "Surface");c:radius(body,12);c:stroke(body,"Border");c:pad(body,12)
+  local header=c:frame(body,{Size=U(1,0,0,25),BackgroundTransparency=1})
+  local author=tostring(msg.Author or msg.author or msg.Role or msg.role or "User");local time=tostring(msg.Timestamp or msg.timestamp or "")
+  local who=c:text(header,author,{Position=U(0,0,0,0),Size=U(1,time~="" and -76 or 0,1,0),TextSize=12,TextTruncate=Enum.TextTruncate.AtEnd},"Text");c:font(who,"SemiBold")
+  if time~="" then c:text(header,time,{Position=U(1,-72,0,0),Size=U(0,72,1,0),TextSize=10,TextTruncate=Enum.TextTruncate.AtEnd,TextXAlignment=Enum.TextXAlignment.Right},"Muted") end
+  if msg.ModelBadge or msg.modelBadge then local model=label(c,body,tostring(msg.ModelBadge or msg.modelBadge),"Primary");model.TextSize=10;model.Size=U(1,0,0,16) end
+  local t=label(c,body,msg.Text or msg.content or "");t.TextSize=12;t.TextTruncate=Enum.TextTruncate.None;t.TextWrapped=true;t.AutomaticSize=Enum.AutomaticSize.Y
+  local entry={Root=body,Tools={}};entries[index]=entry
+  local calls=msg.ToolCalls or msg.toolCalls or {};if msg.ToolResult then calls=table.clone(calls);table.insert(calls,{ToolName="Tool result",OutputJson=msg.ToolResult,Status="success"}) end
+  for i,call in ipairs(calls) do
+   if i>24 then break end
+   local name=tostring(call.ToolName or call.toolName or "Tool")
+   local status=tostring(call.Status or call.status or "Local");local duration=call.DurationMs or call.durationMs
+   entry.Tools[i]=disclosure(body,"ToolCallExecutionCard",name.."  ·  "..status..(duration and ("  ·  "..duration.." ms") or ""),o.DefaultExpandFirstTool==true and i==1,function(pane)
+    if call.InputSummary or call.inputSummary then local inputLabel=label(c,pane,"INPUT","Primary");inputLabel.TextSize=10;codePanel(pane,call.InputSummary or call.inputSummary) end
+    if call.OutputJson or call.outputJson then local outputLabel=label(c,pane,"OUTPUT","Success");outputLabel.TextSize=10;codePanel(pane,call.OutputJson or call.outputJson) end
+   end)
+  end
+  local artifact=msg.Artifact or (msg.ArtifactCode or msg.artifactCode) and {Title=msg.ArtifactTitle or msg.artifactTitle,Code=msg.ArtifactCode or msg.artifactCode}
+  if type(artifact)=="table" and type(artifact.Code or artifact.code)=="string" then
+   local code=artifact.Code or artifact.code;local title=tostring(artifact.Title or artifact.title or "artifact.txt")
+   local state
+   state=disclosure(body,"CodeArtifactCard","Code · "..title,o.ExpandArtifacts==true,function(pane,handle) handle.CodeBox=codePanel(pane,code) end)
+   entry.Artifact=state;state.Code=code;state.Title=title
+   local selectButton=act(c,state.Root,o.OnCopyArtifact and "Copy" or "Select code",function() h:RequestArtifactCopy(index) end);selectButton.Name="ArtifactCopy";selectButton.LayoutOrder=3;selectButton.TextSize=11;selectButton.Size=U(1,0,0,26)
+  end
+  return index
+ end
+ function h:SetArtifactExpanded(index,value) local entry=entries[index];if not entry or not entry.Artifact then return false end;entry.Artifact:SetExpanded(value);return true end
+ function h:SetToolExpanded(index,tool,value) local entry=entries[index];local state=entry and entry.Tools[tool];if not state then return false end;state:SetExpanded(value);return true end
+ function h:RequestArtifactCopy(index)
+  local entry=entries[index];local state=entry and entry.Artifact;if not state then return false end
+  state:SetExpanded(true)
+  if o.OnCopyArtifact then callback(c,o.OnCopyArtifact,state.Code,state.Title,index)
+  elseif state.CodeBox and state.CodeBox.CaptureFocus then
+   -- Native Roblox does not expose a clipboard setter. Focus and select the
+   -- read-only preview so the user may use their platform's copy gesture.
+   pcall(function() state.CodeBox:CaptureFocus();state.CodeBox.CursorPosition=#state.CodeBox.Text+1;state.CodeBox.SelectionStart=1 end)
+  end
+  return state.Code
+ end
+ function h:GetMessages() local out={};for _,msg in ipairs(messages) do table.insert(out,table.clone(msg)) end;return out end
+ for _,v in ipairs(o.Messages or o.initialMessages or {}) do h:AddMessage(v) end
+ h.Composer=M.PromptComposer(c,h.Root,{Title=false,OnSubmit=function(msg) h:AddMessage({Text=msg,Role="You"});callback(c,o.OnSend,msg) end});return h
+end
+function M.ApprovalWorkflow(c,p,o)
+ o=o or {};local h=block(c,p,o,"Approvals");for _,v in ipairs(o.Items or {{Id="release",Title="Review release"}}) do local pane=col(c,h.Root,"Approval");label(c,pane,v.Title);local state=label(c,pane,v.Status or "Pending","Muted");local buttons=line(c,pane)
+  local function decide(s) state.Text=s;buttons.Visible=false;callback(c,o.OnDecision,v.Id,s) end
+  act(c,buttons,"Approve",function() decide("Approved") end,.5);act(c,buttons,"Decline",function() decide("Declined") end,.5);buttons.Visible=state.Text=="Pending" end;return h
+end
+function M.TransactionLedger(c,p,o)
+ o=table.clone(o or {});o.Title=o.Title or "Transactions";o.Columns=o.Columns or {{Key="Date"},{Key="Memo"},{Key="Amount"},{Key="Status"}}
+ return M.DataTable(c,p,o)
+end
+function M.OrgDirectory(c,p,o)
+ o=table.clone(o or {});o.Title=o.Title or "Directory";o.Columns=o.Columns or {{Key="Name"},{Key="Role"},{Key="Team"}};return M.DataTable(c,p,o)
+end
+function M.EventScheduler(c,p,o)
+ o=o or {};local h=block(c,p,o,"Schedule");local view=col(c,h.Root,"Events");local data=clone(o.Events)
+ local function draw() clear(view);table.sort(data,function(a,b) return tostring(a.Date)<tostring(b.Date) end);for i,v in ipairs(data) do local r=line(c,view);label(c,r,v.Date,"Muted",.3);label(c,r,v.Title,nil,.45);act(c,r,"Remove",function() table.remove(data,i);draw();callback(c,o.OnRemove,v) end,.25) end end
+ function h:AddEvent(e) table.insert(data,table.clone(e));draw();callback(c,o.OnAdd,e) end
+ local date=input(c,h.Root,"YYYY-MM-DD","");local title=input(c,h.Root,"Event name","");local err=label(c,h.Root,"","Muted");act(c,h.Root,"Add event",function() if not date.Text:match("^%d%d%d%d%-%d%d%-%d%d$") or not title.Text:match("%S") then err.Text="Enter YYYY-MM-DD and an event name.";return end;h:AddEvent({Date=date.Text,Title=title.Text});title.Text="";err.Text="" end);draw();return h
+end
+function M.SystemHealth(c,p,o)
+ o=o or {};local h=block(c,p,o,"System health");local area=col(c,h.Root,"Services")
+ function h:Set(items) clear(area);for _,v in ipairs(items) do local row=line(c,area);label(c,row,v.Name,nil,.5);label(c,row,v.Status or "Healthy",v.Status=="Alert" and "Danger" or "Success",.5);if v.Usage then meter(c,area,v.Usage) end;if v.Status=="Alert" then local b;b=act(c,area,"Acknowledge",function() b.Visible=false;callback(c,o.OnAcknowledge,v.Name) end) end end end
+ h:Set(o.Items or {{Name="Client",Status="Healthy"}});return h
+end
+function M.NotificationCenter(c,p,o)
+ o=o or {};local h=block(c,p,o,"Notifications");local feed=col(c,h.Root,"Alerts");local items={};local function add(v)local copy=table.clone(v);table.insert(items,copy) end;for _,v in ipairs(o.Items or {}) do add(v) end
+ local function draw() clear(feed);for i,v in ipairs(items) do local r=line(c,feed);label(c,r,v.Title,v.Read and "Muted" or "Text",.56);act(c,r,v.Read and "Unread" or "Read",function() v.Read=not v.Read;draw();callback(c,o.OnRead,v.Id,v.Read) end,.22);act(c,r,"Dismiss",function() table.remove(items,i);draw();callback(c,o.OnDismiss,v.Id) end,.22) end;if #items==0 then label(c,feed,"You're all caught up.","Muted") end end
+ function h:Add(v) add(v);draw() end;draw();return h
+end
+function M.PageHeaderBar(c,p,o)
+ o=o or {};local r=c:frame(p,{Name="PageHeader",Size=U(1,0,0,74),BackgroundTransparency=1})
+ local h={Root=r,Destroy=function() r:Destroy() end}
+ local title=c:text(r,o.Title or "Overview",{Position=U(0,0,0,5),Size=U(1,0,0,26),TextSize=18,Font=Enum.Font.GothamMedium},"Text");c:font(title,"SemiBold")
+ local sub=c:text(r,o.Description or "",{Position=U(0,0,0,29),Size=U(1,0,0,20),TextSize=12,TextWrapped=true,TextTruncate=Enum.TextTruncate.AtEnd},"Muted")
+ local actions=o.Actions or {};local buttonWidth=106;local total=math.max(0,#actions*(buttonWidth+7)-7)
+ local buttonRow=c:frame(r,{Position=U(1,-total,0,14),Size=U(0,total,0,32),BackgroundTransparency=1});c:list(buttonRow,7,true)
+ for _,v in ipairs(actions) do
+  c:Button(buttonRow,{Text=v.Label,Variant=v.Variant or "outline",Width=buttonWidth,Size="sm",OnClick=function() callback(c,v.OnClick) end})
+ end
+ local compact
+ local function layout()
+  local small=#actions>0 and r.AbsoluteSize.X>0 and r.AbsoluteSize.X<total+285
+  if compact==small then return end;compact=small
+  local reserve=small and 0 or total
+  title.Size=U(1,-reserve-(reserve>0 and 12 or 0),0,26);sub.Size=U(1,-reserve-(reserve>0 and 12 or 0),0,22);title.TextTruncate=Enum.TextTruncate.AtEnd;title.TextXAlignment=Enum.TextXAlignment.Left;sub.TextXAlignment=Enum.TextXAlignment.Left
+  buttonRow.Position=small and U(0,0,0,56) or U(1,-total,0,10)
+  r.Size=U(1,0,0,small and 90 or 52)
+ end
+ layout();c:connect(r,r:GetPropertyChangedSignal("AbsoluteSize"),layout)
+ return h
+end
+function M.ProgressMetricCard(c,p,o)
+ o=o or {};local h=M.StatCard(c,p,o);local progress=c:frame(h.Root,{Name="MetricProgress",BackgroundTransparency=1});h._progress=progress;local bar=meter(c,progress,o.Progress or 0);function h:SetProgress(n) bar.Size=U(math.clamp(n,0,1),0,1,0) end;local width=h.Root.AbsoluteSize.X;local height=h.Root:GetAttribute("MetricBaseHeight") or 144;h.Root.Size=U(1,0,0,height+14);local pad=h.Root:GetAttribute("MetricPadding") or 16;progress.Position=U(0,pad,0,height+1);progress.Size=U(1,-2*pad,0,6);return h
+end
+function M.AppShell(c,p,o)
+ o=o or {};local h=block(c,p,{Title=false},"AppShell");local row=line(c,h.Root,1);row.AutomaticSize=Enum.AutomaticSize.Y
+ h.Sidebar=M.Sidebar(c,row,o.Sidebar or {});h.Sidebar.Root.Size=U(.28,-4,0,0);h.Content=col(c,row,"Content");h.Content.Size=U(.72,-4,0,0)
+ h.Header=M.HeaderNavbar(c,h.Content,o.Header or {});h.Body=col(c,h.Content,"Body")
+ if o.Render then o.Render(h.Body,h) end;return h
+end
+function M.InteractiveShell(c,p,o)
+ o=o or {};local pages=o.Pages or {};local h;local selected;local used={}
+ local items={};for _,v in ipairs(pages) do table.insert(items,{Id=v.Id,Label=v.Label or v.Id}) end
+ local config=table.clone(o);config.Sidebar=table.clone(o.Sidebar or {});config.Sidebar.Items=items;config.Sidebar.OnSelect=function(id) h:Navigate(id) end;config.Render=nil
+ h=M.AppShell(c,p,config)
+ function h:Navigate(id) for _,v in ipairs(pages) do if v.Id==id then if selected then selected.Visible=false end;if not used[id] then local pane=col(c,h.Body,tostring(id));used[id]=pane;if v.Render then v.Render(pane,h) end end;selected=used[id];selected.Visible=true;callback(c,o.OnNavigate,id);return true end end;return false end
+ if pages[1] then h:Navigate(o.InitialPage or pages[1].Id) end;return h
+end
+local recipes={
+ AnalyticsDashboard={{"MetricGrid","Metrics"},{"AreaChart","Revenue"},{"TokenUsage","Usage"},{"DataTable","Activity"}},
+ CustomerDirectory={{"MetricGrid","Metrics"},{"OrgDirectory","Customers"}},
+ WorkspaceSettings={{"ProfileForm","Profile"},{"TeamMembers","Team"},{"SecuritySettings","Security"},{"BillingCard","Billing"}},
+ AIAgentCommandCenter={{"AgentProgress","Agent"},{"TokenUsage","Usage"},{"AIChatThread","Chat"},{"ApprovalWorkflow","Review"}},
+ FintechTradingDesk={{"MetricGrid","Metrics"},{"CandlestickChart","Prices"},{"TransactionLedger","Ledger"},{"SystemHealth","Health"}},
+ CRMDealPipeline={{"KanbanBoard","Pipeline"},{"OrgDirectory","Contacts"},{"EventScheduler","Schedule"}}
+}
+local samples={
+ AnalyticsDashboard={Revenue={Title="Recurring revenue",Data={21,26,24,32,36,33,40}},Usage={Used=7600,Limit=10000},Activity={Rows={{Id=1,Name="Birch Studio",Status="Upgraded"},{Id=2,Name="Comet Labs",Status="Renewed"}}}},
+ CustomerDirectory={Customers={Rows={{Id=1,Name="Avery",Role="Owner",Team="North"},{Id=2,Name="Nico",Role="Analyst",Team="West"}}}},
+ WorkspaceSettings={Team={Items={{Name="Avery",Role="Admin"},{Name="Nico",Role="Editor"}}},Security={Sessions={"Desktop session"}}},
+ AIAgentCommandCenter={Agent={Stage=2},Usage={Used=1400,Limit=8000},Chat={Messages={{Role="Assistant",Text="Review the queue or start a new request."}}}},
+ FintechTradingDesk={Prices={Title="Price history · sample data",Data={{open=12,high=18,low=10,close=17},{open=17,high=19,low=13,close=15},{open=15,high=20,low=14,close=18}}},Ledger={Rows={{Id=1,Date="2026-11-10",Memo="Demo deposit",Amount=230,Status="Settled"},{Id=2,Date="2026-11-11",Memo="Demo refund",Amount=-75,Status="Pending"}}}},
+ CRMDealPipeline={Pipeline={Columns={"Lead","Meeting","Won"},Items={{Id="a",Title="Orbit Studio",Column="Lead"},{Id="b",Title="Kite Design",Column="Meeting"}}},Contacts={Rows={{Id=1,Name="Casey",Role="Buyer",Team="Sales"}}},Schedule={Events={{Date="2026-11-12",Title="Account review"}}}}
+}
+for name,parts in pairs(recipes) do
+ M[name]=function(c,p,o) o=o or {};local h=block(c,p,{Title=o.Title or name:gsub("(%l)(%u)","%1 %2")},name);h.Blocks={}
+  for _,part in ipairs(parts) do local key=part[2];local f=M[part[1]] or c[part[1]];h.Blocks[key]=f(c,h.Root,o[key] or samples[name][key] or {}) end;return h end
+end
+return M
+
+end)())
+
+-- Upstream names and aliases (native equivalent, not a drop-in React API).
+alias("Dialog","Modal")
+alias("ContextMenuBox","ContextMenu")
+alias("DropdownMenu","Dropdown")
+alias("FileDropzone","FileUpload")
+alias("ToastCard","Toast")
+alias("OtpInput","OTPInput")
+alias("DateCalendar","Calendar")
+alias("Sheet","Drawer")
+alias("AreaStatisticChart","AreaChart")
+alias("BarStatisticChart","BarChart")
+alias("LineStatisticChart","LineChart")
+alias("DonutStatisticChart","DonutChart")
+alias("RadialStatisticChart","RadialChart")
+alias("HeatmapStatisticChart","HeatmapChart")
+alias("SidebarShell","Sidebar")
+alias("MultiMetricGrid","MetricGrid")
+alias("EnterpriseDataTable","DataTable")
+alias("AdvancedFilterBar","FilterBar")
+alias("UserProfileFormBlock","ProfileForm")
+alias("TeamRbacTableBlock","TeamMembers")
+alias("SecurityPasswordFormBlock","SecuritySettings")
+alias("BillingPlanCardBlock","BillingCard")
+alias("AiChatThread","AIChatThread")
+alias("ExecutiveAnalyticsTemplate","AnalyticsDashboard")
+alias("ControlTowerTemplate","CustomerDirectory")
+alias("WorkspaceSettingsTemplate","WorkspaceSettings")
+alias("AiAgentWorkspaceTemplate","AIAgentCommandCenter")
+alias("FintechTradingDeskTemplate","FintechTradingDesk")
+alias("CrmPipelineTemplate","CRMDealPipeline")
+return UI

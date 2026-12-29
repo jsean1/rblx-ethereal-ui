@@ -1,0 +1,494 @@
+{
+  "status": "V1–V9 exact numbered release snapshots; original V3/V4/V6 variants also recovered",
+  "missing_versions": [],
+  "pending_versions": [],
+  "releases": [
+    {
+      "version": "1.0.0",
+      "variant": "release",
+      "directory": "versions/v1",
+      "module": {
+        "file": "versions/v1/EtherealUI.luau",
+        "bytes": 130900,
+        "sha256": "ec435e21fb7d380d12ed262f2057ef5b15d16bd74ff6cea5d04318e028b086f3",
+        "kind": "standalone module",
+        "source_record": "ethereal_port/EtherealUI.luau",
+        "verification": "Byte-identical to ModuleScript EtherealUI in Ethereal_Showcase.rbxlx. Also checked against original release ZIP."
+      },
+      "demo": {
+        "file": "versions/v1/Demo.client.luau",
+        "bytes": 7055,
+        "sha256": "ce49a7aa9ee9a537ac16fd267753e83c77ee80893665e42e9e0c0fd2a34f27d5",
+        "kind": "showcase demo",
+        "source_record": "ethereal_port/Demo.client.luau",
+        "verification": "Byte-identical to LocalScript Demo in Ethereal_Showcase.rbxlx."
+      },
+      "docs": [
+        "Blocks.md",
+        "Charts.md",
+        "Controls.md",
+        "Display.md",
+        "NOTICE.md",
+        "Overlays.md",
+        "QA.md",
+        "README.md",
+        "Themes.md"
+      ],
+      "related_variants": []
+    },
+    {
+      "version": "2.0.0",
+      "variant": "release",
+      "directory": "versions/v2",
+      "module": {
+        "file": "versions/v2/EtherealUI.luau",
+        "bytes": 191873,
+        "sha256": "d9132421b81f27e7934cc8746a6b8e48f63a6b14f68334785199e0c2d1a9d2c1",
+        "kind": "standalone module",
+        "source_record": "ethereal_v2/EtherealUI.luau",
+        "verification": "Byte-identical to ModuleScript EtherealUI in Ethereal_Showcase_V2.rbxlx. Also checked against original release ZIP."
+      },
+      "demo": {
+        "file": "versions/v2/Demo.client.luau",
+        "bytes": 27208,
+        "sha256": "57a316fbac3c526d625492b950b57383529f3698482e13a54a33567f2d84e88d",
+        "kind": "showcase demo",
+        "source_record": "ethereal_v2/Demo.client.luau",
+        "verification": "Byte-identical to LocalScript Demo in Ethereal_Showcase_V2.rbxlx."
+      },
+      "docs": [
+        "Blocks.md",
+        "Charts.md",
+        "Controls.md",
+        "Display.md",
+        "NOTICE.md",
+        "Overlays.md",
+        "QA.md",
+        "README.md",
+        "Themes.md"
+      ],
+      "related_variants": []
+    },
+    {
+      "version": "3.0.0",
+      "variant": "FontFix",
+      "directory": "versions/v3",
+      "module": {
+        "file": "versions/v3/EtherealUI.luau",
+        "bytes": 205770,
+        "sha256": "e84fbf549fc3287915aaf8abb9846538dab211f46292ff03fbd703e2ed843fb8",
+        "kind": "standalone module",
+        "source_record": "ethereal_v3/EtherealUI.luau",
+        "verification": "Byte-identical to ModuleScript EtherealUI in Ethereal_Showcase_V3_FontFix.rbxlx."
+      },
+      "demo": {
+        "file": "versions/v3/Demo.client.luau",
+        "bytes": 28606,
+        "sha256": "13c4e9c4684526f65170907477b2791cd0a0e9f300448ee83dff8c95309394c4",
+        "kind": "showcase demo",
+        "source_record": "ethereal_v3/Demo.client.luau",
+        "verification": "Byte-identical to LocalScript Demo in Ethereal_Showcase_V3_FontFix.rbxlx."
+      },
+      "docs": [
+        "Blocks.md",
+        "Charts.md",
+        "Controls.md",
+        "Design_V3.md",
+        "Display.md",
+        "NOTICE.md",
+        "Overlays.md",
+        "QA.md",
+        "README.md",
+        "Themes.md"
+      ],
+      "related_variants": [
+        {
+          "version": "3.0.0",
+          "variant": "original",
+          "directory": "versions/v3/original",
+          "module": {
+            "file": "versions/v3/original/EtherealUI.luau",
+            "bytes": 205427,
+            "sha256": "0bf3104cb834f8d84e86999b5366bc24ff459c60af73a13a1a40262c0e18118d",
+            "kind": "standalone module",
+            "source_record": "ethereal_v3/Ethereal_Showcase_V3.rbxlx#ModuleScript:EtherealUI",
+            "verification": "Extracted exactly from named original Studio showcase XML; differs from later FontFix module."
+          },
+          "demo": {
+            "file": "versions/v3/original/Demo.client.luau",
+            "bytes": 27996,
+            "sha256": "2df1eeb57d194acb973fa0c5970ef1cb8e36d5f8432f43b6b1494672d2ad5382",
+            "kind": "showcase demo",
+            "source_record": "ethereal_v3/Ethereal_Showcase_V3.rbxlx#LocalScript:Demo",
+            "verification": "Extracted exactly from named original showcase XML."
+          }
+        }
+      ]
+    },
+    {
+      "version": "4.0.0",
+      "variant": "Refined",
+      "directory": "versions/v4",
+      "module": {
+        "file": "versions/v4/EtherealUI.luau",
+        "bytes": 218706,
+        "sha256": "d19f5e2ac023c839987f6d51a93b0def07eaf4d2f370e2b8bafa1032d68b091e",
+        "kind": "standalone module",
+        "source_record": "ethereal_v4/EtherealUI.luau",
+        "verification": "Byte-identical to ModuleScript EtherealUI in Ethereal_Showcase_V4_Refined.rbxlx."
+      },
+      "demo": {
+        "file": "versions/v4/Demo.client.luau",
+        "bytes": 31011,
+        "sha256": "eb60022d5f5510b7058b15738b903602a6fbcdbca0b8292d9fee9e017237cd7f",
+        "kind": "showcase demo",
+        "source_record": "ethereal_v4/Demo.client.luau",
+        "verification": "Byte-identical to LocalScript Demo in Ethereal_Showcase_V4_Refined.rbxlx."
+      },
+      "docs": [
+        "Blocks.md",
+        "Charts.md",
+        "Controls.md",
+        "Demo_V4.md",
+        "Design_V3.md",
+        "Display.md",
+        "NOTICE.md",
+        "Overlays.md",
+        "Performance_V4.md",
+        "QA.md",
+        "README.md",
+        "Themes.md"
+      ],
+      "related_variants": [
+        {
+          "version": "4.0.0",
+          "variant": "original",
+          "directory": "versions/v4/original",
+          "module": {
+            "file": "versions/v4/original/EtherealUI.luau",
+            "bytes": 218216,
+            "sha256": "658ed73b48f57e1e56ba427a4679e9b282734a17e56d65ca8bda544bb40cea5c",
+            "kind": "standalone module",
+            "source_record": "ethereal_v4/Ethereal_Showcase_V4.rbxlx#ModuleScript:EtherealUI",
+            "verification": "Extracted exactly from named original Studio showcase XML; differs from later Refined module."
+          },
+          "demo": {
+            "file": "versions/v4/original/Demo.client.luau",
+            "bytes": 31011,
+            "sha256": "eb60022d5f5510b7058b15738b903602a6fbcdbca0b8292d9fee9e017237cd7f",
+            "kind": "showcase demo",
+            "source_record": "ethereal_v4/Ethereal_Showcase_V4.rbxlx#LocalScript:Demo",
+            "verification": "Extracted exactly from named original showcase XML."
+          }
+        }
+      ]
+    },
+    {
+      "version": "5.0.0",
+      "variant": "release",
+      "directory": "versions/v5",
+      "module": {
+        "file": "versions/v5/EtherealUI.luau",
+        "bytes": 226615,
+        "sha256": "5597bb049ec8f6a985063c9a5e5db0cf17fd56a1efb5d1877c9690edb6aa6d03",
+        "kind": "standalone module",
+        "source_record": "ethereal_v5/EtherealUI.luau",
+        "verification": "Byte-identical to ModuleScript EtherealUI in Ethereal_Showcase_V5.rbxlx."
+      },
+      "demo": {
+        "file": "versions/v5/Demo.client.luau",
+        "bytes": 38412,
+        "sha256": "e378d68abd9ed8959cab11c60a7ec1816e46fd5152df56771c1da838a965fdc9",
+        "kind": "showcase demo",
+        "source_record": "ethereal_v5/Demo.client.luau",
+        "verification": "Byte-identical to LocalScript Demo in Ethereal_Showcase_V5.rbxlx."
+      },
+      "docs": [
+        "Blocks.md",
+        "Charts.md",
+        "Controls.md",
+        "Demo_V4.md",
+        "Demo_V5.md",
+        "Design_V3.md",
+        "Display.md",
+        "NOTICE.md",
+        "Overlays.md",
+        "Performance_V4.md",
+        "Performance_V5.md",
+        "QA.md",
+        "README.md",
+        "Themes.md"
+      ],
+      "related_variants": []
+    },
+    {
+      "version": "6.0.0",
+      "variant": "Refined",
+      "directory": "versions/v6",
+      "module": {
+        "file": "versions/v6/EtherealUI.luau",
+        "bytes": 243299,
+        "sha256": "1081ddb37e959b5acd79c3bcf73d93a74110122cb10a9f790b6c779ea7731956",
+        "kind": "standalone module",
+        "source_record": "ethereal_v6/EtherealUI.luau",
+        "verification": "Byte-identical to ModuleScript EtherealUI in Ethereal_Showcase_V6_Refined.rbxlx."
+      },
+      "demo": {
+        "file": "versions/v6/Demo.client.luau",
+        "bytes": 40816,
+        "sha256": "3bbec5aeebd61749c93778ce9bc0f794ed8b0fa308eda363b14b5b47f3b89a8d",
+        "kind": "showcase demo",
+        "source_record": "ethereal_v6/Demo.client.luau",
+        "verification": "Byte-identical to LocalScript Demo in Ethereal_Showcase_V6_Refined.rbxlx."
+      },
+      "docs": [
+        "Blocks.md",
+        "Charts.md",
+        "Controls.md",
+        "Demo_V4.md",
+        "Demo_V5.md",
+        "Demo_V6.md",
+        "Design_V3.md",
+        "Display.md",
+        "NOTICE.md",
+        "Overlays.md",
+        "Performance_V4.md",
+        "Performance_V5.md",
+        "Performance_V6.md",
+        "Premium_V6.md",
+        "QA.md",
+        "README.md",
+        "Themes.md"
+      ],
+      "related_variants": [
+        {
+          "version": "6.0.0",
+          "variant": "original",
+          "directory": "versions/v6/original",
+          "module": {
+            "file": "versions/v6/original/EtherealUI.luau",
+            "bytes": 233539,
+            "sha256": "6323f183ddfd3de0d95ad08126d12c45142a5599fe683c54f45ff70b746ec607",
+            "kind": "standalone module",
+            "source_record": "ethereal_v6/Ethereal_Showcase_V6.rbxlx#ModuleScript:EtherealUI",
+            "verification": "Extracted exactly from named original Studio showcase XML; differs from later Refined module."
+          },
+          "demo": {
+            "file": "versions/v6/original/Demo.client.luau",
+            "bytes": 40816,
+            "sha256": "3bbec5aeebd61749c93778ce9bc0f794ed8b0fa308eda363b14b5b47f3b89a8d",
+            "kind": "showcase demo",
+            "source_record": "ethereal_v6/Ethereal_Showcase_V6.rbxlx#LocalScript:Demo",
+            "verification": "Extracted exactly from named original showcase XML."
+          }
+        }
+      ]
+    },
+    {
+      "version": "7.0.0",
+      "variant": "release",
+      "directory": "versions/v7",
+      "module": {
+        "file": "versions/v7/EtherealUI.luau",
+        "bytes": 270097,
+        "sha256": "88a389c5a31873830966c7def8eb63adfaf8fb81ed2ae610fdfc4959497bbe8f",
+        "kind": "standalone module",
+        "source_record": "ethereal_v7/EtherealUI.luau",
+        "verification": "Byte-identical to ModuleScript EtherealUI in Ethereal_Showcase_V7.rbxlx."
+      },
+      "demo": {
+        "file": "versions/v7/Demo.client.luau",
+        "bytes": 44613,
+        "sha256": "3f878eff9d025714f1bd5230f34bf59ee351f8abd9172475ed403cd056134d3f",
+        "kind": "showcase demo",
+        "source_record": "ethereal_v7/Demo.client.luau",
+        "verification": "Byte-identical to LocalScript Demo in Ethereal_Showcase_V7.rbxlx."
+      },
+      "docs": [
+        "Blocks.md",
+        "Charts.md",
+        "Controls.md",
+        "Demo_V4.md",
+        "Demo_V5.md",
+        "Demo_V6.md",
+        "Demo_V7.md",
+        "Design_V3.md",
+        "Display.md",
+        "NOTICE.md",
+        "Overlays.md",
+        "Performance_V4.md",
+        "Performance_V5.md",
+        "Performance_V6.md",
+        "Performance_V7.md",
+        "Premium_V6.md",
+        "QA.md",
+        "README.md",
+        "Themes.md"
+      ],
+      "related_variants": []
+    },
+    {
+      "version": "8.0.0",
+      "variant": "release",
+      "directory": "versions/v8",
+      "module": {
+        "file": "versions/v8/EtherealUI.luau",
+        "bytes": 315903,
+        "sha256": "5e19210c021c91ec80a3801a7aac9252ca98d127c3532268161d60f527e4a91c",
+        "kind": "standalone module",
+        "source_record": "ethereal_v8/EtherealUI.luau",
+        "verification": "Byte-identical to ModuleScript EtherealUI in Ethereal_Showcase_V8.rbxlx."
+      },
+      "demo": {
+        "file": "versions/v8/Demo.client.luau",
+        "bytes": 57488,
+        "sha256": "8c4c0747c746aa6d995de618004e57a04042843de6e5702ba1be7a923ef1c4d5",
+        "kind": "showcase demo",
+        "source_record": "ethereal_v8/Demo.client.luau",
+        "verification": "Byte-identical to LocalScript Demo in Ethereal_Showcase_V8.rbxlx."
+      },
+      "docs": [
+        "Blocks.md",
+        "Charts.md",
+        "Controls.md",
+        "Demo_V4.md",
+        "Demo_V5.md",
+        "Demo_V6.md",
+        "Demo_V7.md",
+        "Demo_V8.md",
+        "Design_V3.md",
+        "Display.md",
+        "NOTICE.md",
+        "Overlays.md",
+        "Performance_V4.md",
+        "Performance_V5.md",
+        "Performance_V6.md",
+        "Performance_V7.md",
+        "Performance_V8.md",
+        "Premium_V6.md",
+        "QA.md",
+        "README.md",
+        "Themes.md"
+      ],
+      "related_variants": []
+    },
+    {
+      "version": "9.0.0",
+      "variant": "release",
+      "directory": "versions/v9",
+      "module": {
+        "file": "versions/v9/EtherealUI.luau",
+        "bytes": 318639,
+        "sha256": "4e3e9e5abfdef95573c3e2952cb12f16206f00eb898e45c9f548c57e65fcacac",
+        "kind": "standalone module",
+        "source_record": "ethereal_v9/EtherealUI.luau",
+        "verification": "Byte-identical to ModuleScript EtherealUI in Ethereal_Showcase_V9.rbxlx; final source SHA explicitly verified."
+      },
+      "demo": {
+        "file": "versions/v9/Demo.client.luau",
+        "bytes": 59575,
+        "sha256": "8e5a25a86f8b55605da0b6c2543abb30cb64aca4629e6599b7fad27c9cbd3357",
+        "kind": "showcase demo",
+        "source_record": "ethereal_v9/Demo.client.luau",
+        "verification": "Byte-identical to LocalScript Demo in Ethereal_Showcase_V9.rbxlx."
+      },
+      "showcase_sha256": "55fef55192bed58dcfb38146a0de5e8a9f37b23314c9d687359d5d393533fc45",
+      "docs": [
+        "Blocks.md",
+        "Charts.md",
+        "Controls.md",
+        "Demo_V4.md",
+        "Demo_V5.md",
+        "Demo_V6.md",
+        "Demo_V7.md",
+        "Demo_V8.md",
+        "Demo_V9.md",
+        "Design_V3.md",
+        "Display.md",
+        "NOTICE.md",
+        "Overlays.md",
+        "Performance_V4.md",
+        "Performance_V5.md",
+        "Performance_V6.md",
+        "Performance_V7.md",
+        "Performance_V8.md",
+        "Performance_V9.md",
+        "Premium_V6.md",
+        "QA.md",
+        "README.md",
+        "Themes.md"
+      ],
+      "related_variants": [],
+      "development_source": [
+        "Core.luau",
+        "Controls.luau",
+        "Display.luau",
+        "Overlays.luau",
+        "Charts.luau",
+        "Blocks.luau",
+        "Benchmark.client.luau",
+        "StudioQA.client.luau",
+        "build.py",
+        "build_places.py",
+        "build_qa.py",
+        "default.project.json",
+        "tests/api_surface.py",
+        "tests/bench_body.luau",
+        "tests/bench_overlay_filter.py",
+        "tests/benchmark_demo_options.py",
+        "tests/blocks_mock.lua",
+        "tests/catalog_smoke.py",
+        "tests/chart_geometry_body.luau",
+        "tests/chart_smoke.lua",
+        "tests/controls_body.luau",
+        "tests/demo_options_eager_fixture.luau",
+        "tests/display_body.luau",
+        "tests/display_perf_body.luau",
+        "tests/drag_body.luau",
+        "tests/engine_mock.luau",
+        "tests/lifecycle_body.luau",
+        "tests/overlays_body.luau",
+        "tests/paired_bench.py",
+        "tests/paired_bench_body.luau",
+        "tests/preview_render.py",
+        "tests/render_engine_layout.py",
+        "tests/run_chart_geometry.py",
+        "tests/run_controls.py",
+        "tests/run_demo.py",
+        "tests/run_display.py",
+        "tests/run_display_perf.py",
+        "tests/run_drag.py",
+        "tests/run_headless.py",
+        "tests/run_lifecycle.py",
+        "tests/run_overlays.py"
+      ],
+      "repository_adaptations": [
+        "README.md: corrected V9 label and generated-place instructions for source-only distribution",
+        "tests/paired_bench.py: portable luau default and exact sibling v8 standalone baseline; uses generated current showcase template for optional native paired place. No changes to production module or demo.",
+        "QA.md and README.md: append final verified native V9 run and benchmark figures for the exact released hash; no production source changes."
+      ],
+      "native_qa": {
+        "status": "FULL PASS",
+        "factories": 135,
+        "runtime_issues": 0,
+        "style_examples": 6,
+        "persistent_action_status": false,
+        "workflow_stage_width_cases_passed": 15,
+        "window_widths": [
+          1240,
+          760,
+          560
+        ],
+        "text_fit_samples": 95,
+        "pages": 7,
+        "native_load_rounds": 10,
+        "eager_median_ms": 46.3441,
+        "eager_objects": 726,
+        "lazy_median_ms": 12.3034,
+        "lazy_objects": 231,
+        "verification_boundary": "Scoped native engine geometry and programmatic assertions, not a screenshot or physical pointer certification."
+      }
+    }
+  ],
+  "scope": "Standalone ModuleScript and demonstration LocalScript snapshots with their historical documentation. V9 additionally includes modular source, portable build and test scripts. Excludes bulky Studio places, ZIP duplicates, screenshots, proof logs, and historical test-only files. Variant sources are extracted exactly from named historical places. Source records describe project provenance only."
+}

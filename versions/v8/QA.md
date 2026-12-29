@@ -1,0 +1,107 @@
+# Verification, coverage and performance
+
+## Reference inventory
+
+Distinct route slugs from the official [Ethereal UI documentation](https://ethereal-ui.js.org/), with anchors and duplicate links removed. This is a **coverage checklist**, not a claim of every web prop or pixel-identical behavior. Native behavior and methods for each component are documented in Controls.md, Display.md, Overlays.md, Charts.md and Blocks.md.
+
+**58 base components:** accordion, alert, alert-dialog, announcement, aspect-ratio, avatar, badge, breadcrumb, button, button-group, calendar, card, carousel, checkbox, chip, close-button, collapsible, color-picker, combobox, command-palette, context-menu, copy-button, date-calendar, date-picker, description-list, divider, drawer, dropdown, empty-state, file-upload, form-field, hover-card, icon-button, input, kbd, modal, number-input, otp-input, pagination, password-input, popover, progress, radio-group, rating, segmented-control, select, skeleton, slider, spinner, stepper, switch, table, tabs, tag-input, textarea, timeline, toast, tooltip.
+
+**22 blocks:** agent-progress, ai-chat-thread, approval-workflow, billing-card, data-table, event-scheduler, filter-bar, header-navbar, kanban-board, login-form, metric-grid, notification-center, org-directory, profile-form, prompt-composer, security-settings, sidebar, stat-card, system-health, team-members, token-usage, transaction-ledger.
+
+**12 charts:** area-chart, bar-chart, candlestick-chart, depth-chart, donut-chart, funnel-chart, gauge-chart, heatmap-chart, line-chart, radar-chart, radial-chart, treemap-chart.
+
+**6 templates:** ai-agent-workspace, control-tower, crm-pipeline, executive-analytics, fintech-trading-desk, workspace-settings.
+
+The public Github export names, other native composition helpers and additional DateRangePicker/CommandSearchStream are also covered. The V6 baseline exported **132 callable factory names, counting aliases**, not 132 distinct reference components. The showcase, one dark theme, component registry through GetComponents, and source documentation are included. The upstream blog/community website, npm CLI, MCP service, React APIs and external theme directory are not game UI functionality and are not embedded.
+
+## V3 acceptance results
+V3 reuses the V2 component inventory and curve renderer. V2 QA5 results were previously delivered but are not measurements of this revised build. Current V3 Luau compilation and integrated structural construction/gallery tests pass; the controls, display, overlay, chart, block, lifecycle and launcher gesture suites pass. The block-specific geometry regression tests verify containment and alignment at 220/320/480/700/1200px. See Design_V3.md for focused tests and rationale. The expanded Studio QA fixture contains new assertions for below-viewport table cells, 4→2→1 reflow, overflow and launcher geometry; execution and performance measurements remain pending.
+
+## Verification scope
+
+- Official Luau compiler accepted standalone bundle, source modules, showcase, benchmark and QA diagnostic scripts.
+- All **98 reference routes** resolved to callable native feature-module exports in V6; **132 factory names** include aliases. V7 adds native extensions.
+- Every factory constructs and destroys in the integrated Luau mock. Every showcase tab and all 132 V6 gallery example configurations also mounted and disposed.
+- Lifecycle and controls: 101 hover transitions with no duplicate mounts, token restoration, dark-only lock, callbacks, loading, disabled states, numeric clamping, pointer capture/release/focus loss, touch scroll restoration, keyboard actions, and viewport size clamping passed structural tests.
+- Display: stable mixed-type sorting, formatted filtering, weighted columns, tabs, card headers, tooltip visibility and cleanup, timeline and other display components passed.
+- Overlays: exclusive portals, literal search/keyboard result selection, disabled menu options, viewport flip/clamp/reflow, dynamic menu size, delayed hover, stale event guards, dialog flags, date range/leap date, metadata-only attachment picker and cleanup passed.
+- Blocks: 33 constructors; composer attachment metadata and progress; quota segments; workflow inspect/pause; search stream; DataTable filters/selection/column visibility; sorting and shell navigation passed mock tests.
+- All 12 chart constructors passed varied and edge data; **200,000 interpolated points** across 2,000 deterministic randomized intervals satisfy endpoint interpolation, monotonicity and bounds. 94 opaque gradient columns in the 48-sample fixture share Surface endpoints and adjacent overlaps are ≤0.21 px.
+- XML place files parsed and embedded source round-tripped exactly.
+- Engine geometry reconstructions are explicitly **not screenshots**: they use logged Roblox absolute coordinates, colors, rounding, rotations, text bounds and gradients, substitute font metrics and approximate clipping. Rendered screenshots could not be obtained from the isolated Studio window; physical mouse/touch/gamepad input and exact pixel parity are not certified. No general desktop recording was performed.
+- No website functions requiring a browser/OS (real file upload, clipboard bypass, authentication, web services) are implemented. Data, callbacks and fictional examples are local. Apply server-side validation for authoritative gameplay, economy or account state.
+
+## Reproduce
+
+Use the unpacked package directory and [official Luau build](https://github.com/luau-lang/luau/releases). The mock test is not a substitute for Studio.
+
+```sh
+python3 build.py
+luau-compile --null *.luau
+python3 tests/catalog_smoke.py /path/to/luau
+python3 tests/run_headless.py /path/to/luau
+python3 tests/run_lifecycle.py /path/to/luau
+python3 tests/run_drag.py /path/to/luau
+python3 tests/run_display.py /path/to/luau
+python3 tests/run_overlays.py /path/to/luau
+python3 tests/run_demo.py /path/to/luau
+texlua tests/chart_smoke.lua
+texlua tests/blocks_mock.lua
+python3 build_places.py
+python3 build_qa.py
+```
+
+Open Ethereal_Benchmark_V3.rbxlx in Roblox Studio and Play. The supplied standalone benchmark reports multiple synchronized strategies, next PreRender signal latency (not GPU presentation), initial mounted instances, deferred navigation cost, destruction and Lua heap delta; heap delta is client-wide and GC-sensitive. For cold launch use separate sessions and MicroProfiler. Animations are tested against native TweenService separately from startup timing.
+
+The StudioQA.client.luau appendix is intentionally omitted from normal showcase and benchmark files. build_qa.py creates a fresh isolated QA copy with diagnostic Output; it is never a production dependency or network telemetry.
+
+## V4 added verification
+- Chart bounds: 72 gauge cases and 4,984 rotated AABB checks; treemap area proportionality and label containment at six viewport shapes.
+- Duplicate same-size chart invalidation: zero new mock Instances; size/data changes still redraw.
+- Workflow: add step, pause/resume, hidden ancestors, completion, replay, destruction and no pending local simulation; 8×8 token swatches at narrow widths.
+- Showcase chart selector: eleven choices, initial Area mount only, old preview cleanup; Funnel constructor retained for backward compatibility but excluded from showcase.
+- Paired V3 FontFix/V4 headless results: Performance_V4.md. Native paired and extended QA results pending; neither headless results nor merely starting Play constitute native proof.
+
+## V7 reference capability audit
+
+Reference cross-check: [official overview](https://ethereal-ui.js.org/components), [business/AI block demos](https://ethereal-ui.js.org/blocks), [Select docs](https://ethereal-ui.js.org/components/select), [SegmentedControl docs](https://ethereal-ui.js.org/components/segmented-control), [Rating docs](https://ethereal-ui.js.org/components/rating), and the [upstream MIT project](https://github.com/EtherealHQ/Ethereal-UI). The project README's documented 58 base components, 12 charts, 22 enterprise/AI blocks and 6 templates are the reference for the 98-route catalog test above. One factory per reference route establishes discoverability, **not every web prop or behavior**. V7 also adds caller-requested controls which need not have an exact upstream counterpart. The audit below compares meaningful behavior, not name counts.
+
+| Area | Reference capability | Native implementation evidence / gap | Verification boundary |
+|---|---|---|---|
+| Input and actions | Buttons, disabled/loading variants, switches, numeric/text fields, single selection, segmented switching | Native state models, callbacks, TweenService transitions, local portal UI. V7 multiselect extends the existing single-select semantics. | Test value/callback and state; real hardware, screen reader and exact Radix focus behavior are not certified. |
+| Picker and rating | Searchable options and metadata; color roles/swatches, custom hex, spectrum and browser eyedropper; half-star rating | Select/Combobox are backed by choices and search portals; color picker supports swatches and validated hex; rating integer-only in V6 baseline. Full color spectrum and half-star parity remain unimplemented in this pass. | No browser EyeDropper capability. |
+| Tags, OTP, password | Multi-tag input, PIN boxes, keyboard navigation and secure field masking | Native fields and update callbacks; supported detailed options are in Controls.md. | These widgets do not implement external sign-in; native OS paste/keyboard may differ. |
+| Modal/menu/tooltip | Focus-guided dialogs, layered menus, hover previews, contextual controls | Portal mounts, open/close state, clamped bounds and cleanup tested. Native window also has four invisible resize hit zones, maximize/restore and image launcher. | Portal geometry and programmatic tests do not prove physical mouse/touch/gamepad hit testing or browser WAI-ARIA compliance. |
+| Table | Filtering, tabs, sorting, bulk selection, column toggles, paging, row detail drawer | Native DataTable supports stateful filters, sort, bulk selection, paging, formatted values, export callback, shared integer column widths. V6 details panel was inline; V7 adds a native right-hand drawer with inline fallback, tested with row replacement and portal cleanup. | Native tests cover headers/cell edges, real text bounds, badge/revenue non-overlap, and horizontal access. No actual external CSV download. |
+| KPI/reporting | Responsive trend grid and inline line chart, usage and quota cards | Native persistent 4→2→1 cards, 2px line segments, comparison captions, quotas, compaction callbacks, 12 chart types. | Geometry and deterministic sampling are not pixel-level SVG comparison. No live account metrics. |
+| Composer and workflow | Multi-item attachments, model selection, submission, progress timeline, inspected details, citations | Native metadata tiles, progress setters, add/remove/submit, stage/pause/replay, caller-supplied summaries, images/previews and public search traces. | No OS file access/upload, actual agent execution, private model reasoning, or fabricated live sources. Caller must supply data/backend. |
+| Board and chat | Kanban category/search/drag/create-task dialog; threaded messages, tool results, code artifact copy | V7 board adds explicit lane movement, literal category/title search, lane filtering and local creation; thread supports messages, expandable tool result and reply. The board uses native menu actions rather than HTML5 drag/drop; V8 adds horizontal/stacked lanes, category filter, create dialog, removal, and optional code artifact copy callback; it still requires user-mediated clipboard handling. | Mock can check local actions and callbacks; real drag behavior requires native pointer test. No OS clipboard bypass. |
+| Administrative | Login, profile, RBAC/team controls, billing/security, ledger and approvals | Local forms and callbacks, test data and role/approval state. | Real identity, SSO, 2FA, password changes, payment, role authorization, banking and network services are intentionally not enabled; server owner must authorize every real action. |
+| File/copy | Clipboard and device upload | Explicitly select text for native manual copy; caller supplies attachment metadata/progress. | No privileged clipboard or file system hooks. |
+| Themes/ecosystem | Light/dark, extensive community palettes, CSS/React/CLI/MCP packages | One dark palette by user request; Luau module, examples and docs. | No React CSS/DOM, npm CLI, external registry or theme browser embedded. |
+
+### V7 evidence rules
+
+- Keep the V6 benchmark report and exact refined showcase unchanged. Compare the final V7 source hash to the V6 refined XML module in the same process, alternating order; separate lazy-first-mount and eager-all-tabs results.
+- The existing native QA retains V6 tests for Inter weight roles, responsive persistent KPI cards, sparkline line bounds, table columns, compact buttons, launcher, four corner resize zones, maximize/restore, gauge/treemap, workflow details/preview and composer submission. Native V7 results are pending until the final build is executed.
+- Additional factory names and mock constructions must not be described as all upstream props fully implemented. Report failures and unverified capabilities explicitly.
+
+## V8 interactive action and polish audit
+
+A styled control is not automatically a functional action. This audit separates stateful local behavior, caller callbacks, and display-only content. It extends the V7 reference matrix without claiming complete React-prop compatibility or unsupported browser/operating-system functions.
+
+| Component family | What a functional native control does | Evidence required / limitation |
+|---|---|---|
+| Button, IconButton, CloseButton | Native activation invokes the provided callback only when active, not disabled or loading. Loading displays native indicator; icon glyph and caption have separate geometry. | Mock fires the native Activated signal and checks callback count and disabled/loading guards. Native QA checks layout, active/selectable, loading art and state restoration. A callbackless button is a configurable primitive, not a built-in external action. |
+| Switch, Checkbox, RadioGroup, SegmentedControl, Slider, NumberInput | Changes the local value, updates the displayed state, emits OnChanged once; duplicate writes and silent changes do not emit. Slider quantization and min/max apply. | Native state API/callback fixture plus structural click, pointer, and keyboard tests. |
+| Input, Textarea, OTPInput, PasswordInput, TagInput, FormField | Edits/normalizes local text, submit or tag callbacks, masks passwords, displays errors. | Native field state/OTP normalization; structural input signals and tag operations. No claim of actual authentication. |
+| Rating and ColorPicker | Native visual star fill and optional half-star/readonly; local validated color, hex and HSV input if available. | Test precise half-value callback and half-width native clip; native color state and geometry plus structural pointer tests. Browser EyeDropper is not implemented. |
+| Select, MultiSelect, Dropdown, Combobox, CommandPalette, Calendar and DatePicker | Open/close native popup; search/filter and choose values, multi-select limit/disabled/clear, keyboard helpers, date/preset navigation. | Existing native MultiSelect state, filtering, focus-helper and portal tests retained. Actual input signals checked by mock; screen reader/native physical keyboard/touch not certified. |
+| Modal, Drawer, AlertDialog, Popover, HoverCard and InfoTip | Opens attached or modal popup, respects dismissal options, disposes old content, calls render/confirm/cancel handlers. InfoTip is a compact 24px action, with delayed hover/focus and a pinned press state. | InfoTip native corner placement, content bounds, pin lifecycle, callback sequence and portal cleanup. Delayed hover and press/outside-dismissal need structural or actual pointer tests. |
+| Settings drawer | Actual Compact Navigation setting changes sidebar width; actual Reduce Motion changes the library motion policy; close/reopen preserves session values. Reset and navigation actions use shared local callbacks. | Native fixture changes the actual showcase state, confirms rendered sidebar reflow, reopens to verify persistence then restores previous state. Structural demo tests fire reset/navigation buttons; no claim of physical mouse click. |
+| DataTable, chart timeframe, Kanban and workflow | Stateful sorting/filtering/selection, details drawer, chart timeframe change and redraw, board movement/create/search, workflow add/pause/inspect/replay. | V7 native state, geometry, row replacement/cleanup and callback checks retained; no live network or business action. |
+| Profile, billing, security, approval, scheduler and report actions | Local sample form values, local confirmation/draft/notification/state callbacks. | Demo examples must make observable local progress or explicitly state their illustrative purpose. A local callback cannot alter real permissions, payments, accounts or ledger records. |
+| Copy, upload, chat artifacts | Select text for user copying; expose attachment metadata and progress; caller binds permitted backend. | No privileged OS clipboard/files access, real upload or private model chain-of-thought; only caller-supplied logs and sample source data. |
+| Window controls | Drag, four invisible corner resize, maximize/restore, launcher and profile controls. | Structural pointer capture tests and native geometry/state tests retained. A visual hover style or public method test is not physical pointer certification. |
+
+The final V8 native and paired benchmark results must be recorded only after running the exact integrated sources. Prior V7 test evidence belongs to V7, not V8. Full controls documentation remains in Controls.md, Display.md, Overlays.md, Charts.md and Blocks.md.
