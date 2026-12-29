@@ -1,0 +1,11 @@
+# V11 sidebar selection behavior
+
+Navigation is deliberately different from the rest of the interactive UI. Sidebar tabs retain their stable Surface/Muted colors under mouse hover. The selected row uses ActiveBackground/Text with a Primary native icon and blue rail; pointer movement alone does not change any of these colors. This applies to regular and custom-image tab icons. The separate keyboard/gamepad focus stroke is lazily allocated on first SelectionGained and hidden on SelectionLost; it does not select the tab.
+
+A real selection change updates the old and new row states synchronously, then moves the selection rail across the navigation viewport using a 140 ms native Quad/Out tween. The existing `Tab.Indicator` is the final marker; a reusable transient marker is shown only while moving. Its viewport clips to the actual scrolling navigation, has no pointer input handling, and is lazily created only after a valid animated selection. An interrupted selection starts from the current tween position. Initial selection and reselecting the current tab do not animate. The rail is hidden when the sidebar is collapsed.
+
+Scrolling, resize, collapse, minimizing, window/global hide, destruction and reduced-motion changes cancel the motion and settle to the real selected marker. The implementation uses a temporary CanvasPosition listener only during the gesture-sized animation; no RenderStepped polling, no ongoing input connection or idle animation. Native tab buttons do not register the five generic hover-state connections; two selection-focus connections preserve keyboard/gamepad navigation.
+
+## Validation
+
+`tests/drag_body.luau` verifies no hover state registration, unchanged text/background/icon/selection on pointer entry and exit, independent keyboard focus stroke, valid selected-only animation state, clipped noninteractive moving marker, same-tab no-op, interruption cleanup, scroll, resize, collapse, hiding and reduced motion. Existing V10 search, gestures, close confirmation and window transition tests remain in this suite. The structural mock settles tween goals immediately; real Studio timing, clipping, focus appearance and geometry require the separate native QA.

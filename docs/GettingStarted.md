@@ -1,16 +1,16 @@
-# Getting started — V10
+# Getting started — V11
 
 [Repository overview](../README.md) · [Choose a version](../README.md#version-archive) ·
-[Latest source](../versions/v10/)
+[Latest source](../versions/v11/)
 
 ## 1. Start a new independent Roblox Studio project
 
 1. Open a blank place in Roblox Studio. If your chosen version contains its
    standalone showcase place, you can open that instead.
 2. Create a ModuleScript under **ReplicatedStorage**, name it `EtherealUI`,
-   and paste the complete [EtherealUI.luau](../versions/v10/EtherealUI.luau).
+   and paste the complete [EtherealUI.luau](../versions/v11/EtherealUI.luau).
 3. Create a LocalScript under **StarterPlayer > StarterPlayerScripts**. Paste
-   the [V10 showcase LocalScript](../versions/v10/Demo.client.luau), or write
+   the [V11 showcase LocalScript](../versions/v11/Demo.client.luau), or write
    your own against the API as shown below.
 4. Press Play / F5 and inspect the UI. It intentionally appears during the
    client session, not in the editor before Play.
@@ -125,13 +125,13 @@ viewport bounds permit. Minimize displays a draggable launcher. Its optional
 image is rendered directly, without a hover label or recoloring. A valid
 Roblox URI may still fail to load if that asset is inaccessible.
 
-For chart inspection, real table paging, function search registration and workflow indicator API examples, see the [V10 release guide](../versions/v10/Release_V10.md).
+For chart inspection, real table paging, function search registration and workflow indicator API examples, see the [V11 release guide](../versions/v11/Release_V11.md).
 
 ## 4. Local settings, information and workflows
 
 - For a real settings drawer, use `ui:Drawer(parent,{Title=...,Render=function(body) ... end})`,
   add a layout with `ui:list(body, 12, false)`, and connect inline switches
-  and sliders to your own state or UI methods. The V10 showcase demonstrates
+  and sliders to your own state or UI methods. The V11 showcase demonstrates
   compact navigation and reduced motion, synchronized as local session state.
   Overlay portals are exclusive: an additional popup inside a drawer can
   close the drawer, so use inline controls where possible.
@@ -193,7 +193,7 @@ and demo files. If `default.project.json` is present, it also describes a
 Rojo project for those files; use your own Rojo installation if desired.
 Do not overwrite an existing live Roblox place to test the showcase.
 
-The available Python/Luau tests vary by version. In V10, for example:
+The available Python/Luau tests vary by version. In V11, for example:
 
 ```sh
 python3 tests/run_demo.py /path/to/luau
@@ -209,29 +209,29 @@ Build the bundle before testing combined modules. The structural mock checks
 lifecycle, callbacks and state; it cannot reproduce Roblox layout, InputService,
 fonts, GPU rendering or real frame timing. Use the independent Studio QA and
 benchmark places when available, inspect client Output, and consult
-[QA.md](../versions/v10/QA.md) and
-[Performance_V10.md](../versions/v10/Performance_V10.md) for what was measured.
+[QA.md](../versions/v11/QA.md) and
+[Performance_V11.md](../versions/v11/Performance_V11.md) for what was measured.
 Treat claims about speed as measured comparisons for specified workloads,
 not a guarantee that every UI or device is faster.
 
 ## 6. Complete component documents
 
 - [Icon catalog](Icons.md): 35 native names, aliases, button and sidebar usage.
-- [Controls](../versions/v10/Controls.md): buttons/icons, switches, sliders,
+- [Controls](../versions/v11/Controls.md): buttons/icons, switches, sliders,
   text/number inputs, color picker, rating and MultiSelect.
-- [Display](../versions/v10/Display.md): cards, table, list, text, progress,
+- [Display](../versions/v11/Display.md): cards, table, list, text, progress,
   timelines and display primitives.
-- [Overlays](../versions/v10/Overlays.md): native menus, InfoTip, drawers,
+- [Overlays](../versions/v11/Overlays.md): native menus, InfoTip, drawers,
   date pickers, modals and notification overlays.
-- [Charts](../versions/v10/Charts.md): native visualizations and chart
+- [Charts](../versions/v11/Charts.md): native visualizations and chart
   configuration; Funnel remains an API constructor even though hidden in
   the current showcase gallery.
-- [Blocks](../versions/v10/Blocks.md): dashboard/data/workflow widgets,
+- [Blocks](../versions/v11/Blocks.md): dashboard/data/workflow widgets,
   sample agent thread, usage, search and tasks.
-- [Themes](../versions/v10/Themes.md): V10 Ethereal Dark and font/color roles.
-- [V10 demo corrections](../versions/v10/Demo_V10.md), [V8 controls and
+- [Themes](../versions/v11/Themes.md): V11 Ethereal Dark and font/color roles.
+- [V11 demo corrections](../versions/v11/Demo_V11.md), [V8 controls and
   gallery optimizations](../versions/v8/Demo_V8.md), [V6 shell](../versions/v6/Demo_V6.md).
-- [Upstream MIT attribution](../versions/v10/NOTICE.md).
+- [Upstream MIT attribution](../versions/v11/NOTICE.md).
 
 These are native Roblox adaptations to a web design system rather than a
 React runtime or drop-in copy of web APIs. Typography, input, accessibility,

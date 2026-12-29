@@ -1,5 +1,5 @@
 {
-  "status": "V1–V10 exact numbered release snapshots; original V3/V4/V6 variants also recovered",
+  "status": "V1–V11 exact numbered release snapshots; original V3/V4/V6 variants also recovered",
   "missing_versions": [],
   "pending_versions": [],
   "releases": [
@@ -611,7 +611,140 @@
         "content_objects": 246,
         "verification_boundary": "Scoped native engine geometry and programmatic assertions, not pixel or physical pointer certification."
       }
+    },
+    {
+      "version": "11.0.0",
+      "variant": "release",
+      "directory": "versions/v11",
+      "module": {
+        "file": "versions/v11/EtherealUI.luau",
+        "bytes": 384328,
+        "sha256": "629789e74cc80fb375de8e27dad00f280e2336eb9830a76bb6da2ce06eb6e8ef",
+        "kind": "standalone module",
+        "source_record": "Ethereal_Showcase_V11.rbxlx",
+        "verification": "Exact byte-identical embedded ModuleScript source; full scoped native QA."
+      },
+      "demo": {
+        "file": "versions/v11/Demo.client.luau",
+        "bytes": 70722,
+        "sha256": "08d1f5c2affbcb94a456c766ec58db261d4978cd0a440902172fe1a9e10d2bcc",
+        "kind": "showcase demo",
+        "source_record": "Ethereal_Showcase_V11.rbxlx",
+        "verification": "Exact byte-identical embedded LocalScript source."
+      },
+      "showcase_sha256": "0e85ce53d0816d4e4e5e559b7b0908f98f9c54e47b39d8d31e3dea9fc05dec3c",
+      "documentation": [
+        "Blocks.md",
+        "Charts.md",
+        "Controls.md",
+        "Demo_V10.md",
+        "Demo_V11.md",
+        "Demo_V4.md",
+        "Demo_V5.md",
+        "Demo_V6.md",
+        "Demo_V7.md",
+        "Demo_V8.md",
+        "Demo_V9.md",
+        "Design_V3.md",
+        "Display.md",
+        "Header_V10.md",
+        "Icons.md",
+        "NOTICE.md",
+        "Overlays.md",
+        "Performance_V10.md",
+        "Performance_V10_Preoptimization.md",
+        "Performance_V11.md",
+        "Performance_V4.md",
+        "Performance_V5.md",
+        "Performance_V6.md",
+        "Performance_V7.md",
+        "Performance_V8.md",
+        "Performance_V9.md",
+        "Premium_V6.md",
+        "QA.md",
+        "README.md",
+        "Release_V11.md",
+        "Sidebar_V11.md",
+        "Themes.md"
+      ],
+      "modular_sources": [
+        "Benchmark.client.luau",
+        "Blocks.luau",
+        "Charts.luau",
+        "Controls.luau",
+        "Core.luau",
+        "Display.luau",
+        "Overlays.luau",
+        "StudioQA.client.luau"
+      ],
+      "tests": [
+        "tests/api_surface.py",
+        "tests/bench_body.luau",
+        "tests/bench_chart_v11.py",
+        "tests/bench_overlay_filter.py",
+        "tests/benchmark_demo_options.py",
+        "tests/blocks_mock.lua",
+        "tests/catalog_smoke.py",
+        "tests/chart_geometry_body.luau",
+        "tests/chart_smoke.lua",
+        "tests/controls_body.luau",
+        "tests/demo_options_eager_fixture.luau",
+        "tests/display_body.luau",
+        "tests/display_perf_body.luau",
+        "tests/drag_body.luau",
+        "tests/engine_mock.luau",
+        "tests/icons_body.luau",
+        "tests/lifecycle_body.luau",
+        "tests/overlays_body.luau",
+        "tests/paired_bench.py",
+        "tests/paired_bench_body.luau",
+        "tests/preview_render.py",
+        "tests/render_engine_layout.py",
+        "tests/run_chart_geometry.py",
+        "tests/run_controls.py",
+        "tests/run_demo.py",
+        "tests/run_display.py",
+        "tests/run_display_perf.py",
+        "tests/run_drag.py",
+        "tests/run_headless.py",
+        "tests/run_icons.py",
+        "tests/run_lifecycle.py",
+        "tests/run_overlays.py"
+      ],
+      "repository_adaptations": [
+        "README/Release_V11.md: source-only installation and final native QA evidence.",
+        "tests/paired_bench.py: portable Luau default and exact archived v10 standalone baseline; generated V11 template.",
+        "tests/bench_chart_v11.py: portable sibling v10 chart baseline default.",
+        "Inherited showcase search note clarified; performance reports note raw logs excluded. No production source modification."
+      ],
+      "native_qa": {
+        "status": "FULL PASS",
+        "factories": 135,
+        "extended_failures": 0,
+        "runtime_issues": 0,
+        "text_fit_samples": 103,
+        "pages": 7,
+        "chart_widths": [
+          900,
+          560
+        ],
+        "search_widths": [
+          1240,
+          900,
+          560,
+          480
+        ],
+        "native_load_rounds": 10,
+        "eager_median_ms": 39.5722,
+        "eager_objects": 726,
+        "lazy_median_ms": 9.8922,
+        "lazy_objects": 231,
+        "content_ms": 10.0378,
+        "content_objects": 246,
+        "headless_matched_mounts": 680,
+        "verification_boundary": "Scoped engine geometry and programmatic assertions; not physical pointer or screenshot parity."
+      }
     }
   ],
-  "scope": "Standalone ModuleScript and demonstration LocalScript snapshots with their historical documentation. V9 and V10 additionally includes modular source, portable build and test scripts. Excludes bulky Studio places, ZIP duplicates, screenshots, proof logs, and historical test-only files. Variant sources are extracted exactly from named historical places. Source records describe project provenance only."
+  "scope": "Standalone ModuleScript and demonstration LocalScript snapshots with their historical documentation. V9, V10 and V11 additionally includes modular source, portable build and test scripts. Excludes bulky Studio places, ZIP duplicates, screenshots, proof logs, and historical test-only files. Variant sources are extracted exactly from named historical places. Source records describe project provenance only."
 }
