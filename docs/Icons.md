@@ -1,6 +1,10 @@
-# Native icon catalog — V11
+# Native icon catalog — V13
 
 The runtime includes 35 lowercase, case-sensitive named icon keys (34 distinct designs: `settings` is the same design as `controls`). Icons are constructed from small, native Roblox Frames, rounded shapes and strokes in a 16×16 coordinate box only when requested. No external icon package, downloaded image, font glyph, asset purchase, or custom Roblox asset ID is required.
+
+![Native icon gallery: all 35 named keys](../assets/icon-catalog.svg)
+
+This static reference uses the actual 16px frame geometry from the verified native icon factory, enlarged for legibility. It is not a Roblox engine screenshot.
 
 ## Navigation & layout
 
@@ -84,7 +88,7 @@ print(ui:HasIcon("missing-icon")) -- false
 
 `GetIcons()` returns a fresh array; modifying it does not alter the registry. The name list is metadata-only and does not instantiate the icons. Each used native icon follows the widget's color/interaction roles. `Button`, `IconButton` and `CloseButton` accept these names in `Icon`. Buttons also recognize legacy glyph aliases `+` → plus, `×` → close, `✓` → check, `−` → minus, `…` → more and `›` → chevron-right. Unknown button icon strings retain the existing literal text fallback; an unknown sidebar `IconName` draws the existing small rounded-square fallback. Check `HasIcon(name)` to avoid unintended fallbacks. The loading indicator remains separate internal geometry, not a catalog icon.
 
-For a custom sidebar/brand/launcher image, use `Tab:SetIconImage(id)`, `Window:SetBrandImage(id)`, or `Window:SetRestoreImage(id)`. Supply a Roblox-hosted image ID or supported Roblox URI, not a web URL. The user must have access to the asset, and nil/empty resets to the native artwork. See the [V11 release guide](../versions/v11/Release_V11.md).
+For a custom sidebar/brand/launcher image, use `Tab:SetIconImage(id)`, `Window:SetBrandImage(id)`, or `Window:SetRestoreImage(id)`. Supply a Roblox-hosted image ID or supported Roblox URI, not a web URL. The user must have access to the asset, and nil/empty resets to the native artwork. See the [V13 release guide](../versions/v13/Release_V13.md).
 
 These are bespoke lightweight vector-like shapes, not copies of a third-party icon asset library or bundled images. Native Roblox rendering can differ across sizes/displays. The icon geometry check is structural (mock), not a screenshot certification.
 
