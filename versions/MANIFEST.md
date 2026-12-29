@@ -1,8 +1,8 @@
 # Release source provenance
 
-Standalone ModuleScript and demonstration LocalScript snapshots with their historical documentation. V9 additionally includes modular source, portable build and test scripts. Excludes bulky Studio places, ZIP duplicates, screenshots, proof logs, and historical test-only files. Variant sources are extracted exactly from named historical places. Source records describe project provenance only.
+Standalone ModuleScript and demonstration LocalScript snapshots with their historical documentation. V9 and V10 additionally includes modular source, portable build and test scripts. Excludes bulky Studio places, ZIP duplicates, screenshots, proof logs, and historical test-only files. Variant sources are extracted exactly from named historical places. Source records describe project provenance only.
 
-All numbered versions V1–V9 are present. V3, V4 and V6 also retain their original pre-refinement source snapshots.
+All numbered versions V1–V10 are present. V3, V4 and V6 also retain their original pre-refinement source snapshots.
 
 | Version | Variant | Module bytes | Module SHA-256 |
 |---|---|---:|---|
@@ -18,7 +18,10 @@ All numbered versions V1–V9 are present. V3, V4 and V6 also retain their origi
 | [7.0.0](v7/EtherealUI.luau) | release | 270,097 | `88a389c5a31873830966c7def8eb63adfaf8fb81ed2ae610fdfc4959497bbe8f` |
 | [8.0.0](v8/EtherealUI.luau) | release | 315,903 | `5e19210c021c91ec80a3801a7aac9252ca98d127c3532268161d60f527e4a91c` |
 | [9.0.0](v9/EtherealUI.luau) | release | 318,639 | `4e3e9e5abfdef95573c3e2952cb12f16206f00eb898e45c9f548c57e65fcacac` |
+| [10.0.0](v10/EtherealUI.luau) | QA2 release | 365,741 | `770565bdb9b59b531abe7c74fe9eb9be24a73adcac6b5220e517982b8df5bb86` |
 
 Detailed source records and demo digests are in [manifest.json](manifest.json). Supporting docs are copied from each historical version; original pre-refinement variant docs were not separately preserved. V9 README and paired-test path were adapted to work from this source-only repository without changing the release sources. All staged release files have checksums in [SHA256SUMS](SHA256SUMS).
 
 Final V9 native QA: FULL PASS against the exact released source hash; 135 factories and extended assertions, 15 workflow stage-by-width cases and 95 text-fit samples across seven pages. See [V9 QA](v9/QA.md) for the ten-round native benchmark and verification limitations.
+
+Final V10 native QA: FULL PASS against exact final source hash; 135 factories, zero extended/runtime failures, 103 text-fit checks across seven pages. See [V10 QA](v10/QA.md) and [paired performance](v10/Performance_V10.md).

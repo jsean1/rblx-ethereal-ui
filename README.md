@@ -1,25 +1,22 @@
 # Ethereal Studio UI — Roblox Luau
 
-A private development archive of nine standalone iterations of a native Roblox
+A private development archive of ten standalone iterations of a native Roblox
 UI library inspired by [Ethereal UI](https://ethereal-ui.js.org/). Each version
 can be copied into an independent Roblox Studio project without installing
 earlier versions, importing another repository, or running an external
 loader. The implementation uses normal Roblox GUI objects, events, and
 native tweens.
 
-**Start with [V9](versions/v9/).** It is the latest targeted review iteration:
-the polished dark window shell, responsive controls/charts, multi-select,
-compact information icons, functional session settings and local workflow
-widgets remain; the persistent stray button-status label is removed,
-workspace actions update local sample state, and workflow artwork and
-inspection have bounded, proportion-preserving behavior.
+**Start with [V10](versions/v10/).** The latest review iteration adds continuous revenue-chart inspection, profile-adjacent Quick Search trigger and screen-centered function-search menu, real Top Accounts pages, compact workflow indicator selection, more even controls, and independent Roblox-hosted workspace artwork. The polished dark shell, responsive widgets, and local workflow behavior remain.
 
 - [Getting started](docs/GettingStarted.md) — install, run, build and use the API.
-- [Latest standalone module](versions/v9/EtherealUI.luau) and [showcase script](versions/v9/Demo.client.luau).
-- [V9 showcase changes](versions/v9/Demo_V9.md) and [QA documentation](versions/v9/QA.md).
-- [Controls](versions/v9/Controls.md) · [Display](versions/v9/Display.md) ·
-  [Overlays](versions/v9/Overlays.md) · [Charts](versions/v9/Charts.md) ·
-  [Dashboard blocks](versions/v9/Blocks.md) · [Themes](versions/v9/Themes.md).
+- [Latest standalone module](versions/v10/EtherealUI.luau) and [showcase script](versions/v10/Demo.client.luau).
+- [Icon catalog](docs/Icons.md) — 35 native named icons grouped by purpose and usage.
+- [V10 release guide and API examples](versions/v10/Release_V10.md).
+- [V10 showcase changes](versions/v10/Demo_V10.md) and [QA documentation](versions/v10/QA.md).
+- [Controls](versions/v10/Controls.md) · [Display](versions/v10/Display.md) ·
+  [Overlays](versions/v10/Overlays.md) · [Charts](versions/v10/Charts.md) ·
+  [Dashboard blocks](versions/v10/Blocks.md) · [Themes](versions/v10/Themes.md).
 
 ## Quick start
 
@@ -90,17 +87,18 @@ version's archive metadata rather than silently overwritten.
 | [V7](versions/v7/) | Searchable multi-select with independent selection state and callback improvements. |
 | [V8](versions/v8/) | Circled information tips, working settings drawer, color/half-star controls, task/chat widgets and targeted allocation optimizations. |
 | [V9](versions/v9/) | Targeted callback, status-label, artwork and workflow fixes after hands-on review. |
+| [V10](versions/v10/) | Continuous chart inspection, profile-adjacent function search and centered menu, real table pagination, workflow indicator choice, aligned task controls and workspace icons. |
 
 ## Source, quality and performance
 
 The runtime is ordinary Luau and Roblox GUI primitives. The standalone module
 is generated from Core, Controls, Display, Overlays, Charts and Blocks; the
 build scripts and independent tests are retained inside the corresponding
-version folders. See the [V9 QA record](versions/v9/QA.md) and the
-[prior V8 performance evidence](versions/v8/Performance_V8.md). Headless
+version folders. See the [V10 QA record](versions/v10/QA.md) and the
+[V10 paired performance evidence](versions/v10/Performance_V10.md). Headless
 structural/microbenchmark results are **not** native Roblox frame-rate or
 startup guarantees. Studio validation and timing measurements are separate
-evidence. No pixel-identical web render or mathematically fastest possible
+evidence. Exact V10 native QA passed 135 factories and 103 text-fit checks, with no extended/runtime failures. No pixel-identical web render or mathematically fastest possible
 implementation is claimed.
 
 The example data, reports, notifications, artwork and agent workflow are
@@ -118,7 +116,7 @@ An independent Luau implementation inspired by the public
 [Ethereal UI design system](https://github.com/EtherealHQ/Ethereal-UI),
 copyright © 2026 Saeful Rohman. The upstream MIT permission and warranty
 notice is preserved verbatim in each version's
-[NOTICE.md (V9 copy)](versions/v9/NOTICE.md) and at the
+[NOTICE.md (V10 copy)](versions/v10/NOTICE.md) and at the
 [upstream license](https://github.com/EtherealHQ/Ethereal-UI/blob/main/LICENSE).
 This upstream attribution is not a statement that the private archive or all
 independently authored source has been publicly relicensed. Public Roblox UI
